@@ -44,7 +44,7 @@ export type AliasRename = {cutIndex: number; cutId?: string; from: string; to: s
 export type AliasRealign = {data: ReelData; ops: AliasOp[]; renames: AliasRename[]};
 
 /** meta.aliases を辿って元の素材名に戻す（別名の別名も辿る） */
-const originResolver = (aliases: readonly AliasOp[]) => {
+export const originResolver = (aliases: readonly AliasOp[]) => {
   const toFrom = new Map(aliases.map((a) => [a.to, a.from]));
   return (src: string): string => {
     let cur = src;

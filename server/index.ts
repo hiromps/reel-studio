@@ -181,7 +181,7 @@ app.post('/api/pick-folder', async (req, res) => {
   picking = true;
   try {
     const initial = typeof req.body?.initial === 'string' && req.body.initial ? req.body.initial : studioConfig.uploadsRoot;
-    const r = await pickFolder(initial);
+    const r = await pickFolder(initial, undefined, req.body?.purpose === 'save-clips');
     res.json(r);
   } catch (e) {
     res.status(500).json({error: (e as Error).message});

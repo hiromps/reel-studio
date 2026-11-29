@@ -33,6 +33,7 @@ import {generatePersona} from '../core/persona-study';
 import {refinePersona} from '../core/persona-refine';
 import {draftVideoStyle, saveVideoStyle} from '../core/video-style';
 import {mixNarration} from '../core/mix';
+import {exportFinishedClips} from '../core/finished-clips';
 import {runBuild} from '../core/build';
 import {applyMosaic, revertMosaic, setupMosaic} from '../core/mosaic';
 import type {MosaicParams} from '../shared/mosaic';
@@ -713,6 +714,18 @@ export async function runJobBody(job: {type: JobType; slug: string; params: Reco
       case 'mix': {
         // scripts/mix-narration.js（hiro スキル同梱）。足りないものは core/mix.ts が日本語で止める
         return mixNarration(dir, {input: p.input as string | undefined, output: p.output as string | undefined, onLine, signal});
+      }
+      case 'export-finished-clips': {
+        const result = await exportFinishedClips(dir, {
+          folder: typeof p.folder === 'string' ? p.folder : '',
+          mixed: p.mixed === true,
+          signal,
+          onProgress: (done, total, phase = 'クリップを書き出し') => ctx.onProgress({phase, done, total}),
+          renderWithoutTelops: p.withoutTelops === true
+            ? (data, out) => renderProject({projectDir: dir, data, out, allowErrors: true, diagnostics: false, onLine, signal})
+            : undefined,
+        });
+        return result;
       }
       // 仕上げ：選んだ工程（原稿 → 音声 → レンダー → mix → 納品）を順に走らせる
       case 'build': {

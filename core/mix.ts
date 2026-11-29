@@ -10,6 +10,8 @@ import {hasReelCuts} from './reel-cuts';
 import {writeJsonAtomic} from './json-io';
 import {reelAudioNeedsIds} from './tts';
 import {hasMixAudio} from '../shared/bgm';
+import {isFinishedVideoPath, readFinishedClipPlan, saveFinishedClipPlan} from './finished-clips';
+import {finishedAudio, saveFinishedNarration, sfxRootOf} from './finished-audio';
 
 export type MixOptions = {
   /** 案件相対。既定 out/final.mp4 */
@@ -21,9 +23,6 @@ export type MixOptions = {
 };
 
 export const mixScriptPath = () => studioConfig.mixScript;
-
-/** 効果音の探索起点。mix-narration.cjs の SFX_ROOT（spec.sfxDir ?? REEL_SFX_DIR）と同じ決め方 */
-const sfxRootOf = (narration: Narration): string => (narration as {sfxDir?: string}).sfxDir || studioConfig.sfxDir || '';
 
 /**
  * mix が使う素材（ナレーション wav・効果音ファイル）のうち、足りないものを日本語で返す。
@@ -40,13 +39,13 @@ export const missingMixAssets = (dir: string, narration: Narration, opt: {ignore
   const root = sfxRootOf(narration);
   if (sfx.length && !root) problems.push('効果音の置き場が分かりません（Settings の「フォルダ」で効果音フォルダを設定してください）');
   else {
-    const noSfx = [...new Set(sfx.filter((s) => !fs.existsSync(path.resolve(root, s.file))).map((s) => s.file))];
+    const noSfx = [...new Set(sfx.filter((s) => !fs.existsSync(path.resolve(dir, root, s.file))).map((s) => s.file))];
     if (noSfx.length) problems.push(`効果音が見つかりません: ${noSfx.join(', ')} → ${root} に置くか、Render の「効果音」で選び直してください`);
   }
   const bgm = narration.bgm;
   if (bgm?.file) {
     if (!root) problems.push('BGM の置き場が分かりません（Settings の「フォルダ」で効果音フォルダを設定してください）');
-    else if (!fs.existsSync(path.resolve(root, bgm.file))) problems.push(`BGM が見つかりません: ${bgm.file} → ${root} に置くか、Render の「BGM」で選び直してください`);
+    else if (!fs.existsSync(path.resolve(dir, root, bgm.file))) problems.push(`BGM が見つかりません: ${bgm.file} → ${root} に置くか、Render の「BGM」で選び直してください`);
   }
   return problems;
 };
@@ -68,10 +67,22 @@ export const mixNarration = async (dir: string, opt: MixOptions = {}): Promise<{
   if (why) throw new Error(why);
   const input = path.join(dir, inputRel);
   const output = path.join(dir, outputRel);
+  const finishedPath = path.resolve(output);
+  const recordClips = isFinishedVideoPath(dir, finishedPath);
+  let clipPlan = null;
+  if (recordClips) {
+    try {clipPlan = readFinishedClipPlan(dir, path.resolve(input));}
+    catch (error) {opt.onLine?.((error as Error).message);}
+  }
   // 効果音の置き場はスクリプトに環境変数で渡す（スクリプト側に既定の場所は無い）
   // A directly edited canonical JSON also controls the command-line mixer.
   let spec = path.join(dir, 'narration.json');
-  if (hasReelCuts(dir)) {spec = path.join(dir, '.studio', 'reel-mix-narration.json'); writeJsonAtomic(spec, readNarration(dir));}
+  const settings = recordClips || hasReelCuts(dir) ? readNarration(dir) : null;
+  if (settings) {
+    spec = path.join(dir, '.studio', 'reel-mix-narration.json');
+    writeJsonAtomic(spec, settings);
+  }
+  const audio = recordClips ? finishedAudio(dir, settings) : undefined;
   const r = await exec(process.execPath, [mixScriptPath(), spec, path.join(dir, 'narration'), input, output], {
     cwd: dir,
     env: {...process.env, REEL_SFX_DIR: studioConfig.sfxDir},
@@ -79,5 +90,16 @@ export const mixNarration = async (dir: string, opt: MixOptions = {}): Promise<{
     signal: opt.signal,
   });
   if (r.code !== 0) throw new Error(`mix に失敗 (exit ${r.code})`);
+  if (recordClips) {
+    if (audio) {
+      try {
+        audio.narration = settings?.segments.length ? await saveFinishedNarration(dir, finishedPath) : null;
+      } catch (error) {
+        opt.onLine?.(`ナレーション単体の保存に失敗: ${(error as Error).message}`);
+      }
+    }
+    try {saveFinishedClipPlan(dir, finishedPath, clipPlan, audio);}
+    catch (error) {opt.onLine?.(`クリップの書き出し情報を保存できませんでした: ${(error as Error).message}`);}
+  }
   return {outRel: outputRel.replace(/\\/g, '/')};
 };

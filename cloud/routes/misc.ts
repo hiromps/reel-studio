@@ -121,7 +121,7 @@ miscRouter.get('/config', async (_req, res) => {
     personasProblem: null,
     personas: listPersonas().length,
     port: 0,
-    jobTypes: [...JOB_TYPES],
+    jobTypes: JOB_TYPES.filter(type => type !== 'export-finished-clips'),
     // クラウドは常に最新のコードで動く（サーバーが古い、が起きない）
     stale: false,
     tts: !!fishEnv(),

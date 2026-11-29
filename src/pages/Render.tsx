@@ -10,6 +10,7 @@ import {hasMixAudio} from '@shared/bgm';
 import {TrialCard} from '../components/TrialCard';
 import {BuildCard} from '../components/BuildCard';
 import {FinishedVideo} from '../components/FinishedVideo';
+import {FinishedClipExport} from '../components/FinishedClipExport';
 import {AiModelSelect, useAiModel} from '../hooks/useAiModel';
 import {IssueList} from '../components/IssueList';
 import {AliasFixNotice} from '../components/AliasFix';
@@ -271,6 +272,9 @@ export const RenderPage: React.FC<{onTab: (t: 'projects' | 'timeline' | 'setting
 
   return (
     <div className="page">
+      {!s.isCloud && s.supportsJob('export-finished-clips') && (
+        <FinishedClipExport key={s.active} final={!!outFiles?.final} mixed={!!outFiles?.narration} pcRender={renderTarget === 'pc'} />
+      )}
       <section className="card modal-cloud">
         <label>書き出す場所<select value={selectedRenderTarget} onChange={e => setRenderTarget(e.target.value)}><option value="auto">自動（対応するPCのGPUを優先）</option><option value="pc">PCで書き出し</option><option value="modal">Modalクラウド（端末のGPU不要）</option></select></label>
         <p className="hint">{selectedRenderTarget === 'auto' ? `今回は${renderTarget === 'pc' ? 'PC' : 'Modalクラウド'}を使います。` : '選んだ書き出し先を優先します。'} Modalクラウドは対応GPUのあるPCでも選べます。</p>
@@ -409,132 +413,127 @@ export const RenderPage: React.FC<{onTab: (t: 'projects' | 'timeline' | 'setting
             {narration ? `${narration.segments.length} ブロック` : '未作成'}
             {narration && needsTts > 0 ? ` / 音声待ち ${needsTts}` : narration ? ' / 音声あり' : ''}
           </span>
-          <span className="hint">原稿の文言と配置秒は Timeline の N 段で直します。レンダーは素材の音だけで、完成品はここで合成した out/final_narration.mp4 です</span>
           <span style={{flex: 1}} />
           <button className="small" onClick={() => onTab('timeline')}>
             原稿を Timeline で直す →
           </button>
         </div>
-        <div className="row">
-          <button className="primary" onClick={() => s.addJob('ai-narration', {model: aiModel})} disabled={aiBusy || staleNarration || !s.files.cuts.data}>
-            {aiBusy ? 'AI が作業中…' : narration ? 'AI に原稿を書き直してもらう' : 'AI にナレーションを書いてもらう'}
-          </button>
-          <AiModelSelect value={aiModel} onChange={setAiModel} label="原稿のモデル" />
-          {narration && (
-            <label title="読み上げるボイス（Fish Audio のモデル）。変えると全ブロックの音声を作り直します">
-              ボイス
-              <select value={narration.voice} onChange={(e) => changeVoice(e.target.value)}>
-                {!voices.some((v) => v.id === narration.voice) && <option value={narration.voice}>{narration.voiceTitle ?? narration.voice}（一覧に無い）</option>}
-                {voices.map((v) => (
-                  <option key={v.id} value={v.id}>
-                    {v.title}
-                    {v.personas.length ? `（${v.personas.join('・')}の既定）` : v.source === 'own' ? '（自分のモデル）' : v.source === 'extra' ? '（追加ボイス）' : ''}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-          {narration && (
-            <label title="読み上げの速さ。変えると全ブロックの音声を作り直します（話速が変わるので尺も変わります）">
-              速度
-              <span className="btns">
-                <input type="range" min={0.5} max={2} step={0.05} value={narration.speed ?? personaSpeed} onChange={(e) => changeSpeed(Number(e.target.value))} style={{width: 110}} />
-                <span className="counter">{(narration.speed ?? personaSpeed).toFixed(2)}</span>
-                {(narration.speed ?? personaSpeed) !== personaSpeed && (
-                  <button className="small" onClick={() => changeSpeed(personaSpeed)} title={`人格の既定 ${personaSpeed} に戻す`}>
-                    既定に戻す
-                  </button>
-                )}
-              </span>
-            </label>
-          )}
-          {narration && (
-            <button className="small" onClick={() => void previewSpeed(narration.segments[0]?.text || 'この速さで読み上げます')} disabled={previewing || s.config?.tts === false} title="いまのボイスと速度で1本だけ作って鳴らします（ファイルは作りません）">
-              {previewing ? '試聴中…' : '▶ この速度で試聴'}
+        <div className="narration-controls">
+          <div className="row">
+            <button className="primary" onClick={() => s.addJob('ai-narration', {model: aiModel})} disabled={aiBusy || staleNarration || !s.files.cuts.data}>
+              {aiBusy ? 'AI が作業中…' : narration ? 'AI に原稿を書き直してもらう' : 'AI にナレーションを書いてもらう'}
             </button>
-          )}
-          {voiceErr && (
-            <span className="hint" style={{color: 'var(--warn)'}}>
-              ボイス一覧: {voiceErr}
-            </span>
-          )}
-        </div>
-        {narration && (
-          <div className="row" style={{marginTop: 6}}>
-            <button className="primary" onClick={() => s.addJob('tts')} disabled={!canTts || needsTts === 0} title={ttsBlockedBy ?? (needsTts === 0 ? 'すべてのブロックに音声があります' : undefined)}>
-              {ttsBusy ? '音声を生成中…' : `音声を生成（${needsTts} ブロック / ${ttsChars} 字）`}
-            </button>
-            <button onClick={() => s.addJob('tts', {force: true})} disabled={!canTts} title={ttsBlockedBy ?? '音声がある分も含めて全ブロック作り直す'}>
-              全部作り直す（{narration.segments.length} ブロック）
-            </button>
-            <span className="hint">{ttsBlockedBy ?? `ボイス ${narration.voiceTitle ?? narration.voice} / speed ${narration.speed ?? personaSpeed} で narration/<id>.wav を作ります`}</span>
-            {s.config?.tts === false && (
-              <button className="small" onClick={() => onTab('settings')}>
-                Settings へ
-              </button>
-            )}
+            <AiModelSelect value={aiModel} onChange={setAiModel} label="原稿のモデル" />
           </div>
-        )}
-        {narration && (
-          <>
-            <div className="row" style={{marginTop: 6}}>
-              <label title="ナレーション帯域に足すゲイン。混合後に -14 LUFS へ正規化されるので、上げると声が環境音より前に出ます">
-                声の大きさ
+          {narration && (
+            <div className="row">
+              <label className="narration-voice" title="読み上げるボイス（Fish Audio のモデル）。変えると全ブロックの音声を作り直します">
+                ボイス
+                <select value={narration.voice} onChange={(e) => changeVoice(e.target.value)}>
+                  {!voices.some((v) => v.id === narration.voice) && <option value={narration.voice}>{narration.voiceTitle ?? narration.voice}（一覧に無い）</option>}
+                  {voices.map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.title}
+                      {v.personas.length ? `（${v.personas.join('・')}の既定）` : v.source === 'own' ? '（自分のモデル）' : v.source === 'extra' ? '（追加ボイス）' : ''}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label title="読み上げの速さ。変えると全ブロックの音声を作り直します（話速が変わるので尺も変わります）">
+                速度
                 <span className="btns">
-                  <input type="range" min={-6} max={12} step={0.5} value={narration.narrationGainDb ?? NARRATION_GAIN_DB_DEFAULT} onChange={(e) => setNarr({...narration, narrationGainDb: Number(e.target.value)})} style={{width: 130}} />
-                  <span className="counter">
-                    {(narration.narrationGainDb ?? NARRATION_GAIN_DB_DEFAULT) > 0 ? '+' : ''}
-                    {(narration.narrationGainDb ?? NARRATION_GAIN_DB_DEFAULT).toFixed(1)} dB
-                  </span>
+                  <input type="range" min={0.5} max={2} step={0.05} value={narration.speed ?? personaSpeed} onChange={(e) => changeSpeed(Number(e.target.value))} style={{width: 110}} />
+                  <span className="counter">{(narration.speed ?? personaSpeed).toFixed(2)}</span>
+                  {(narration.speed ?? personaSpeed) !== personaSpeed && (
+                    <button className="small" onClick={() => changeSpeed(personaSpeed)} title={`人格の既定 ${personaSpeed} に戻す`}>
+                      既定に戻す
+                    </button>
+                  )}
                 </span>
               </label>
-              <label title="元素材の環境音の音量。下げるとナレーションが相対的に立ちます（既定 0.22）">
-                環境音
-                <span className="btns">
-                  <input type="range" min={0} max={0.6} step={0.01} value={narration.ambientGain ?? 0.22} onChange={(e) => setNarr({...narration, ambientGain: Number(e.target.value)})} style={{width: 130}} />
-                  <span className="counter">{Math.round((narration.ambientGain ?? 0.22) * 100)}%</span>
-                </span>
-              </label>
-              <span className="hint">変えたら「ナレーション合成（mix）」をやり直すと反映されます（音声の再生成は不要）</span>
-              <span style={{flex: 1}} />
-              <button onClick={() => s.loadFile('narration')}>読み直す</button>
-              <button className="primary" onClick={() => s.saveFile('narration')} disabled={!s.files.narration.dirty}>
-                narration.json を保存
+              <button className="small" onClick={() => void previewSpeed(narration.segments[0]?.text || 'この速さで読み上げます')} disabled={previewing || s.config?.tts === false} title="いまのボイスと速度で1本だけ作って鳴らします（ファイルは作りません）">
+                {previewing ? '試聴中…' : '▶ この速度で試聴'}
               </button>
-              {s.files.narration.external && (
-                <button className="warn" onClick={() => s.saveFile('narration', true)}>
-                  外部変更を上書き
+              {voiceErr && (
+                <span className="hint" style={{color: 'var(--warn)'}}>
+                  ボイス一覧: {voiceErr}
+                </span>
+              )}
+            </div>
+          )}
+          {narration && (
+            <div className="row">
+              <button className="primary" onClick={() => s.addJob('tts')} disabled={!canTts || needsTts === 0} title={ttsBlockedBy ?? (needsTts === 0 ? 'すべてのブロックに音声があります' : undefined)}>
+                {ttsBusy ? '音声を生成中…' : `音声を生成（${needsTts} ブロック / ${ttsChars} 字）`}
+              </button>
+              <button onClick={() => s.addJob('tts', {force: true})} disabled={!canTts} title={ttsBlockedBy ?? '音声がある分も含めて全ブロック作り直す'}>
+                全部作り直す（{narration.segments.length} ブロック）
+              </button>
+              {ttsBlockedBy && <span className="hint">{ttsBlockedBy}</span>}
+              {s.config?.tts === false && (
+                <button className="small" onClick={() => onTab('settings')}>
+                  Settings へ
                 </button>
               )}
             </div>
+          )}
+          {narration && (
+              <div className="row">
+                <label title="ナレーション帯域に足すゲイン。混合後に -14 LUFS へ正規化されるので、上げると声が環境音より前に出ます">
+                  声の大きさ
+                  <span className="btns">
+                    <input type="range" min={-6} max={12} step={0.5} value={narration.narrationGainDb ?? NARRATION_GAIN_DB_DEFAULT} onChange={(e) => setNarr({...narration, narrationGainDb: Number(e.target.value)})} style={{width: 130}} />
+                    <span className="counter">
+                      {(narration.narrationGainDb ?? NARRATION_GAIN_DB_DEFAULT) > 0 ? '+' : ''}
+                      {(narration.narrationGainDb ?? NARRATION_GAIN_DB_DEFAULT).toFixed(1)} dB
+                    </span>
+                  </span>
+                </label>
+                <label title="元素材の環境音の音量。下げるとナレーションが相対的に立ちます（既定 0.22）">
+                  環境音
+                  <span className="btns">
+                    <input type="range" min={0} max={0.6} step={0.01} value={narration.ambientGain ?? 0.22} onChange={(e) => setNarr({...narration, ambientGain: Number(e.target.value)})} style={{width: 130}} />
+                    <span className="counter">{Math.round((narration.ambientGain ?? 0.22) * 100)}%</span>
+                  </span>
+                </label>
+                <button onClick={() => s.loadFile('narration')}>読み直す</button>
+                <button className="primary" onClick={() => s.saveFile('narration')} disabled={!s.files.narration.dirty}>
+                  narration.json を保存
+                </button>
+                {s.files.narration.external && (
+                  <button className="warn" onClick={() => s.saveFile('narration', true)}>
+                    外部変更を上書き
+                  </button>
+                )}
+              </div>
+          )}
+        </div>
+        {narration && (
+          <>
             <div className="narr-list">
               {[...narration.segments]
                 .sort((a, b) => a.at - b.at)
                 .map((seg) => (
-                  <div key={seg.id} className="narr-audio-block">
-                  <div className={`narr-row compact${seg.needsTts ? ' needs-tts' : ''}`} title={seg.needsTts ? '要再生成' : `使用 ${narrationUsedSec(seg).toFixed(2)}s / 元音声 ${seg.durSec?.toFixed(2)}s`}>
-                    <span className="narr-id" title={`内部ID: ${seg.id}`}>{narrationDisplayName(seg)}</span>
-                    <span className="counter">{seg.at.toFixed(2)}s</span>
-                    <span className="narr-text-ro">{seg.text}</span>
-                    <span className="counter">{seg.needsTts ? '要再生成' : `${narrationUsedSec(seg).toFixed(1)}s`}</span>
-                  </div>
-                  <NarrationEmotion segment={seg} options={emotionOptions} disabled={!!narrationRegeneration.blocked}
-                    onChange={emotion_tag => setNarr({...narration, segments: narration.segments.map(x => x.id === seg.id ? {...x, emotion_tag, needsTts: true, durSec: undefined} : x)})} />
-                  <div className="row">
-                    <button className="primary small" disabled={!!narrationRegeneration.blocked || !emotionOptions.ready || !seg.text.trim()}
-                      title={narrationRegeneration.blocked ?? '選択した感情を保存して、この音声ブロックだけを再生成します'}
-                      onClick={() => void narrationRegeneration.regenerate(seg.id)}>保存してこの感情で生成</button>
-                    {!seg.needsTts && !!seg.durSec && s.mediaBase && !narrationRegeneration.blocked && <audio controls preload="none" aria-label={`${narrationDisplayName(seg)}の生成済み音声`}
-                      src={`${s.mediaBase}/narration/${encodeURIComponent(seg.id)}.wav?v=${encodeURIComponent(jobs.find(j => j.type === 'tts' && j.status === 'done')?.id ?? s.files.narration.etag ?? '')}`} />}
-                  </div>
-                  </div>
+                  <details key={seg.id} className="narr-audio-block">
+                    <summary className={`narr-row compact${seg.needsTts ? ' needs-tts' : ''}`} title={seg.needsTts ? '要再生成' : `使用 ${narrationUsedSec(seg).toFixed(2)}s / 元音声 ${seg.durSec?.toFixed(2)}s`}>
+                      <span className="narr-id" title={`内部ID: ${seg.id}`}>{narrationDisplayName(seg)}</span>
+                      <span className="counter">{seg.at.toFixed(2)}s</span>
+                      <span className="narr-text-ro">{seg.text}</span>
+                      <span className="counter">{seg.needsTts ? '要再生成' : `${narrationUsedSec(seg).toFixed(1)}s`}</span>
+                    </summary>
+                    <NarrationEmotion segment={seg} options={emotionOptions} disabled={!!narrationRegeneration.blocked}
+                      onChange={emotion_tag => setNarr({...narration, segments: narration.segments.map(x => x.id === seg.id ? {...x, emotion_tag, needsTts: true, durSec: undefined} : x)})} />
+                    <div className="row">
+                      <button className="primary small" disabled={!!narrationRegeneration.blocked || !emotionOptions.ready || !seg.text.trim()}
+                        title={narrationRegeneration.blocked ?? '選択した感情を保存して、この音声ブロックだけを再生成します'}
+                        onClick={() => void narrationRegeneration.regenerate(seg.id)}>保存してこの感情で生成</button>
+                      {!seg.needsTts && !!seg.durSec && s.mediaBase && !narrationRegeneration.blocked && <audio controls preload="none" aria-label={`${narrationDisplayName(seg)}の生成済み音声`}
+                        src={`${s.mediaBase}/narration/${encodeURIComponent(seg.id)}.wav?v=${encodeURIComponent(jobs.find(j => j.type === 'tts' && j.status === 'done')?.id ?? s.files.narration.etag ?? '')}`} />}
+                    </div>
+                  </details>
                 ))}
             </div>
             <IssueList rows={narrIssues.map((mm) => ({severity: 'W', message: mm}))} />
-            <span className="hint">
-              <b>同じ文・同じ速度でも長さが 0.96〜2.29 秒ばらつく</b>ので（実測）、納得いく読みが出るまで Timeline のインスペクタで「この 1 本だけ生成」で引き直せます。
-              {(narration.speed ?? personaSpeed) !== personaSpeed ? `／速度を ${personaSpeed} から変えているので「見積」は当てになりません。実測は音声を作ったあとに出ます` : ''}
-            </span>
           </>
         )}
       </section>
@@ -543,7 +542,7 @@ export const RenderPage: React.FC<{onTab: (t: 'projects' | 'timeline' | 'setting
       <CaptionCard aiModel={aiModel} />
       <TrialCard />
 
-      <section className="card" data-tour="deliver">
+      <section className="card" data-tour="deliver" id="mix-delivery">
         <h2>合成と納品（手動）</h2>
         {/* できあがっていれば、まずここで確認して端末に持ち出せるようにする */}
         {outFiles?.narration && (

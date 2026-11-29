@@ -469,7 +469,7 @@ export const StudioProvider: React.FC<{children: React.ReactNode}> = ({children}
         else if (!filesRef.current.narration.dirty) void loadFile('narration');
       }
       // out/ の中身が変わるジョブ。ボタンの活性（mix を押せるか等）が projects の out を見ているので取り直す
-      if (j.status === 'done' && ['render', 'draft', 'mix', 'deliver'].includes(j.type)) void refreshProjects();
+      if (['render', 'draft', 'mix', 'deliver', 'build'].includes(j.type) && (j.status === 'done' || (j.type === 'build' && j.status === 'failed'))) void refreshProjects();
       if (j.status === 'done' && ['catalog', 'thumbs', 'proxy', 'aliases', 'sync-engine', 'ai-tag', 'ai-order', 'ai-telop', 'ai-edit', 'ai-script-text', 'ai-narration', 'mosaic', 'mosaic-revert'].includes(j.type)) {
         // 未保存の編集があるときは黙って上書きしない（file:changed と同じ扱いにする）
         const reload = (name: ContractName) => {

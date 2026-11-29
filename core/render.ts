@@ -21,6 +21,7 @@ import {pendingAliases, applyAliases} from './alias';
 import {loadSettings} from './settings';
 import {detectLocalGpu} from './local-gpu';
 import {resolveThumbnail, THUMBNAIL_REL} from '../shared/thumbnail';
+import {finishedClipPlan, isFinishedVideoPath, saveFinishedClipPlan} from './finished-clips';
 
 export type RenderProgress = {phase: 'bundle' | 'render' | 'stitch' | 'other'; done: number; total: number; attempt: number};
 
@@ -47,6 +48,10 @@ export type RenderOptions = {
   strictProxy?: boolean;
   /** --props に渡す cuts.json（省略時は案件直下の cuts.json＝defaultProps） */
   props?: string;
+  /** 完成動画から派生素材を作るときは、書き出し時点の編集データを使う */
+  data?: ReelData;
+  /** 派生素材の書き出しで、完成動画の QC とレンダー結果を上書きしない */
+  diagnostics?: boolean;
   zoomPreset?: string;
   zoomConfig?: string;
   lowMemory?: boolean;
@@ -134,7 +139,7 @@ export const preflight = (opt: RenderOptions): Preflight => {
   const overridden: string[] = [];
   const synced: string[] = [];
   if (!fs.existsSync(remotionCli(projectDir))) issues.push('node_modules に @remotion/cli が無い（npm install が必要）');
-  const baseCuts = opt.props ? ReelDataSchema.parse(JSON.parse(fs.readFileSync(path.resolve(opt.props), 'utf8'))) : readCuts(projectDir);
+  const baseCuts = opt.data ?? (opt.props ? ReelDataSchema.parse(JSON.parse(fs.readFileSync(path.resolve(opt.props), 'utf8'))) : readCuts(projectDir));
   const zoomConfig = opt.zoomConfig ? ZoomConfigSchema.parse(JSON.parse(fs.readFileSync(path.resolve(opt.zoomConfig), 'utf8'))) : undefined;
   const cuts = applyZoomSettings(baseCuts, opt.zoomPreset, zoomConfig);
   if (cuts.cuts.some((c) => c.zoom && c.zoom.mode !== 'none') && engineFamily(projectDir) !== 'standard') {
@@ -156,7 +161,7 @@ export const preflight = (opt: RenderOptions): Preflight => {
   const pend = pendingAliases(projectDir, cuts);
   if (pend.length) {
     const done = applyAliases(projectDir, cuts);
-    if (done.length && !opt.props) writeCuts(projectDir, baseCuts);
+    if (done.length && !opt.props && !opt.data) writeCuts(projectDir, baseCuts);
     const still = pendingAliases(projectDir, cuts);
     if (still.length) issues.push(`alias 未適用: ${still.map((a) => a.to).join(', ')}`);
   }
@@ -207,6 +212,8 @@ export async function renderProject(opt: RenderOptions): Promise<RenderResult> {
   if (pf.font.copied) log(`テロップのフォントを案件へ配りました: ${pf.font.file}`);
   const outRel = opt.out ?? (opt.draft ? 'out/draft.mp4' : 'out/final.mp4');
   const outAbs = path.isAbsolute(outRel) ? outRel : path.join(projectDir, outRel);
+  const finishedPath = path.resolve(outAbs);
+  const clipPlan = !opt.draft && isFinishedVideoPath(projectDir, finishedPath) ? finishedClipPlan(projectDir, pf.cuts) : null;
   fs.mkdirSync(path.dirname(outAbs), {recursive: true});
   const logsDir = path.join(projectDir, studioConfig.studioDirName, 'logs');
   fs.mkdirSync(logsDir, {recursive: true});
@@ -233,9 +240,11 @@ export async function renderProject(opt: RenderOptions): Promise<RenderResult> {
   }
   // 正規化済みの設定をレンダーに渡す。cuts.jsonは変更しない。
   let renderProps = opt.props;
-  if (opt.zoomPreset || opt.zoomConfig || pf.cuts.cuts.some((c) => c.zoom)) {
-    renderProps = path.join(logsDir, `zoom-props-${fileStamp()}.json`);
-    fs.writeFileSync(renderProps, JSON.stringify(pf.cuts, null, 2));
+  if (clipPlan || opt.data || opt.zoomPreset || opt.zoomConfig || pf.cuts.cuts.some((c) => c.zoom)) {
+    renderProps = path.join(logsDir, `render-props-${fileStamp()}.json`);
+    // Remotion merges top-level default props. Override a removed persistent telop explicitly.
+    const renderData = opt.data ? {...pf.cuts, tate: pf.cuts.tate ?? null} : pf.cuts;
+    fs.writeFileSync(renderProps, JSON.stringify(renderData, null, 2));
   }
   if (pf.font.missing) warnings.push(`テロップのフォント ${pf.font.file} が見つかりません（設定の置き場の fonts/ にも案件の public/fonts/ にも無い）。同梱の明朝で描かれます`);
   let attempts = 0;
@@ -304,20 +313,29 @@ export async function renderProject(opt: RenderOptions): Promise<RenderResult> {
   // 事後検証
   const {frames, durationSec} = await countFrames(outAbs);
   if (frames !== expectedFrames) throw new Error(`フレーム数が一致しない: 出力 ${frames} / 期待 ${expectedFrames}`);
+  if (isFinishedVideoPath(projectDir, finishedPath)) {
+    try {
+      saveFinishedClipPlan(projectDir, finishedPath, clipPlan);
+    } catch (error) {
+      warnings.push(`クリップの書き出し情報を保存できませんでした: ${(error as Error).message}`);
+    }
+  }
   // レンダーは素材の音だけを載せる。ナレーションは別工程（mix）なので、
   // 本番出力なのに narration.json が無ければ「素出力のまま」だと知らせる
   // （過去に素出力のまま投稿して保存率が落ちた事故があるため）
   if (!opt.draft && !fs.existsSync(path.join(projectDir, 'narration.json')))
     warnings.push('ナレーションが載っていません（narration.json が無い）。これは素材の音だけの出力です。ナレーション原稿と音声を作ってから「ナレーション合成（mix）」で完成させてください');
   let qcTile: string | undefined;
-  try {
-    qcTile = await makeQcTile(outAbs, path.join(projectDir, 'qc', `${path.basename(outAbs, path.extname(outAbs))}-tile.png`));
-  } catch (e) {
-    warnings.push(`QC タイル生成に失敗: ${(e as Error).message}`);
+  if (opt.diagnostics !== false) {
+    try {
+      qcTile = await makeQcTile(outAbs, path.join(projectDir, 'qc', `${path.basename(outAbs, path.extname(outAbs))}-tile.png`));
+    } catch (e) {
+      warnings.push(`QC タイル生成に失敗: ${(e as Error).message}`);
+    }
   }
   // サムネイル。動画はもう出来ているので、失敗しても書き出しは成功のまま（知らせるだけ）
   let thumbnail: string | undefined;
-  if (opt.thumbnail ?? (!opt.draft && !opt.out && !opt.props)) {
+  if (opt.thumbnail ?? (!opt.draft && !opt.out && !opt.props && !opt.data)) {
     try {
       thumbnail = (await renderThumbnail(projectDir, {gl: opt.gl, onLine: log, signal: opt.signal})).out;
       log(`サムネイル: ${path.relative(projectDir, thumbnail).replace(/\\/g, '/')}`);
@@ -341,7 +359,9 @@ export async function renderProject(opt: RenderOptions): Promise<RenderResult> {
     logs,
     validation: pf.validation,
   };
-  fs.writeFileSync(path.join(projectDir, studioConfig.studioDirName, 'render-result.json'), JSON.stringify({...result, validation: formatValidation(pf.validation)}, null, 2));
+  if (opt.diagnostics !== false) {
+    fs.writeFileSync(path.join(projectDir, studioConfig.studioDirName, 'render-result.json'), JSON.stringify({...result, validation: formatValidation(pf.validation)}, null, 2));
+  }
   return result;
 }
 

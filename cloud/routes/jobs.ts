@@ -21,6 +21,7 @@ jobsRouter.get('/', async (_req, res) => {
 jobsRouter.post('/', async (req, res) => {
   const {type, slug, params} = req.body ?? {};
   if (!isJobType(type)) return res.status(400).json({error: `知らないジョブです。\n  受け付けられる type: ${JOB_TYPES.join('|')}`});
+  if (type === 'export-finished-clips') return res.status(400).json({error: 'PC版で保存先のフォルダを選んでください'});
   const active = (await kvGet<{slug: string | null}>('active-slug'))?.slug ?? null;
   // 案件に属さないジョブは常に _studio（画面が slug を渡してきても -reel を付けない。付けると PC のワーカーが
   // 「この PC に案件フォルダがありません: work/_studio-reel」で止まる。2026-10-02 に ai-persona で起きた）

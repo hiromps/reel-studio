@@ -6,9 +6,10 @@ import path from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {exec} from './exec';
 
-const PS_SCRIPT = `param([string]$Initial, [string]$Out)
+const PS_SCRIPT = `param([string]$Initial, [string]$Out, [switch]$SaveClips)
 $ErrorActionPreference = 'SilentlyContinue'
 $selected = $null
+$description = if ($SaveClips) { 'クリップの保存先フォルダを選んでください' } else { '素材フォルダを選んでください' }
 
 # まず .NET の FolderBrowserDialog（Windows 10/11 では最新のピッカーになる）
 try {
@@ -17,8 +18,8 @@ try {
   $owner.TopMost = $true
   $owner.ShowInTaskbar = $false
   $dlg = New-Object System.Windows.Forms.FolderBrowserDialog
-  $dlg.Description = '素材フォルダを選んでください'
-  $dlg.ShowNewFolderButton = $false
+  $dlg.Description = $description
+  $dlg.ShowNewFolderButton = [bool]$SaveClips
   # SelectedPath を先に指定すると、そのフォルダを開いた状態でダイアログが出る
   if ($Initial -and (Test-Path -LiteralPath $Initial)) {
     $dlg.RootFolder = [System.Environment+SpecialFolder]::MyComputer
@@ -32,7 +33,7 @@ try {
 if (-not $selected) {
   try {
     $shell = New-Object -ComObject Shell.Application
-    $folder = $shell.BrowseForFolder(0, '素材フォルダを選んでください', 0, $Initial)
+    $folder = $shell.BrowseForFolder(0, $description, 0, $Initial)
     if ($folder) { $selected = $folder.Self.Path }
   } catch { $selected = $null }
 }
@@ -43,7 +44,7 @@ if ($selected) { [System.IO.File]::WriteAllText($Out, $selected, (New-Object Sys
 export type PickFolderResult = {path: string | null; cancelled: boolean};
 
 /** フォルダ選択ダイアログを開き、選ばれた絶対パスを返す。キャンセルなら path=null */
-export async function pickFolder(initial?: string, timeoutMs = 180000): Promise<PickFolderResult> {
+export async function pickFolder(initial?: string, timeoutMs = 180000, saveClips = false): Promise<PickFolderResult> {
   if (process.platform !== 'win32') throw new Error('フォルダ選択ダイアログは Windows でのみ使えます');
   // FolderBrowserDialog.SelectedPath はスラッシュ区切りだと無視されるので、必ず Windows 形式に正規化する
   let start = '';
@@ -63,7 +64,7 @@ export async function pickFolder(initial?: string, timeoutMs = 180000): Promise<
     fs.writeFileSync(script, '﻿' + PS_SCRIPT, 'utf8');
     const r = await exec(
       'powershell.exe',
-      ['-NoProfile', '-NonInteractive', '-STA', '-ExecutionPolicy', 'Bypass', '-File', script, '-Initial', start, '-Out', outFile],
+      ['-NoProfile', '-NonInteractive', '-STA', '-ExecutionPolicy', 'Bypass', '-File', script, '-Initial', start, '-Out', outFile, ...(saveClips ? ['-SaveClips'] : [])],
       {timeoutMs},
     );
     if (!fs.existsSync(outFile)) return {path: null, cancelled: true};
