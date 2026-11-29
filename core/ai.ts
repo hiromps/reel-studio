@@ -1153,7 +1153,7 @@ const PATCH_SCHEMA = {
     },
     cuts: {
       type: 'array',
-      description: 'カットの区間・倍速・キーフレームズーム・削除',
+      description: 'カットの区間・倍速（2 倍超〜8 倍は無音の早送り。会話・発話のあるカットは不可）・キーフレームズーム・削除',
       items: {
         type: 'object',
         additionalProperties: false,
