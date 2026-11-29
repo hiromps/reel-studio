@@ -51,6 +51,8 @@
 //   reel mosaic revert --project P (--ids 01,02 | --all)                           （元のファイルに戻す）
 //   reel cuts validate --file <array.json> | import --file <array.json> --project P
 //   reel cuts show --project P | script --project P | config [--out <config.json>]
+//   reel mcp [--url <URL>] [--key <API キー>]                                        （MCP サーバーとして動く。外部の AI から操作する。docs/mcp.md）
+//   reel mcp info | rotate-key                                                      （接続先と API キーの確認／キーの作り直し）
 import fs from 'node:fs';
 import path from 'node:path';
 import {studioConfig} from '../studio.config';
@@ -148,6 +150,8 @@ const help = () => {
 
 async function main() {
   const {cmd, pos, flags} = parseArgs(process.argv.slice(2));
+  // MCP（stdio）は標準出力を JSON-RPC 専用にするので、他の準備より先に分ける
+  if (cmd === 'mcp') return (await import('./mcp')).runMcpCommand(pos, {url: str(flags, 'url'), key: str(flags, 'key')});
   // 人格は ~/.reel-studio/personas.json が正（無ければ同梱のサンプルで seed）
   loadPersonasFromDisk();
   switch (cmd) {

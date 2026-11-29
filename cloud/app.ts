@@ -8,7 +8,8 @@ import express from 'express';
 // @ts-expect-error Express 内部モジュール（型定義が無い）。下の handle_request の差し替えで使う
 import Layer from 'express/lib/router/layer.js';
 import {ExpressAuth} from '@auth/express';
-import {authConfig, requireUser, requireWorker} from './auth';
+import {authConfig, requireApiKey, requireUser, requireWorker} from './auth';
+import {mcpMethodNotAllowed, mcpPostHandler} from '../shared/mcp/express';
 import {ensurePersonas} from './personas-sync';
 import {docsRouter} from './routes/docs';
 import {eventsHandler, jobsRouter} from './routes/jobs';
@@ -51,6 +52,19 @@ export const createApp = (): express.Express => {
 
   // ── ワーカー（Bearer） ────────────────────────────────────
   app.use('/api/worker', requireWorker, workerRouter);
+
+  // ── MCP（外部の AI から操作する口。API キー） ──────────────
+  // 中のツールは下の API を自分宛てに呼ぶだけ（呼んできた人の API キーをそのまま付ける）。
+  // 宛先はこの要求が届いたホスト。キーを確かめたあとにしか使わないので、Host を偽っても自分のキーが漏れるだけ
+  app.post(
+    '/api/mcp',
+    requireApiKey,
+    mcpPostHandler({
+      baseUrl: (req) => `${req.protocol}://${req.get('x-forwarded-host') ?? req.get('host') ?? 'localhost'}`,
+      headers: (req) => ({Authorization: req.headers.authorization ?? ''}),
+    }),
+  );
+  app.all('/api/mcp', mcpMethodNotAllowed);
 
   // ── 画面（Cookie） ────────────────────────────────────────
   // 人格は判断（検証・キャプション点検・構成プラン）に要るので、先に DB から読んでレジストリに載せる

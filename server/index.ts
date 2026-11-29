@@ -51,6 +51,9 @@ import {state} from './state';
 import {loadEmotionTags} from '../core/emotion-tags';
 import {watchProject} from './watch';
 import {resolveProjectDir} from '../core/project';
+import {apiKeyBlocked, bearerOf} from '../shared/mcp/api-key';
+import {mcpMethodNotAllowed, mcpPostHandler} from '../shared/mcp/express';
+import {matchesLocalApiKey, recordMcpUrl} from '../core/mcp-key';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
@@ -89,7 +92,17 @@ const sourceMtimeMs = (): number => Math.max(...WATCHED_DIRS.map(newestMtimeMs),
 // ローカル専用サーバーなので、外部サイトからの CSRF（勝手にファイルを書き換える・ダイアログを出す）を弾く。
 // Origin が付かないリクエスト（CLI・curl）はそのまま通す。
 const LOCAL_ORIGIN = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
+//
+// 外部の AI やスクリプトは API キー（Authorization: Bearer <キー>。core/mcp-key.ts）で入る。キーが合っていれば
+// 下の 2 つの確認は要らない（キーそのものが本人の証明）。ただし設定の変更など一部の口はキーでは通さない。
 app.use((req, res, next) => {
+  const bearer = bearerOf(req.headers.authorization);
+  if (bearer && matchesLocalApiKey(bearer)) {
+    const blocked = apiKeyBlocked(req.path);
+    if (blocked) return res.status(403).json({error: blocked});
+    res.locals.viaApiKey = true;
+    return next();
+  }
   const desktopToken = process.env.REEL_STUDIO_DESKTOP_TOKEN;
   if (desktopToken && req.headers['x-reel-desktop-token'] !== desktopToken) return res.status(403).json({error: 'Reel Studioアプリからアクセスしてください'});
   const origin = req.headers.origin;
@@ -98,6 +111,18 @@ app.use((req, res, next) => {
 });
 
 app.use(express.json({limit: '30mb'}));
+
+// ── MCP（外部の AI から Reel Studio を操作する口。docs/mcp.md） ─────────────
+// 中のツールは下の REST API を自分宛てに呼ぶだけ。呼んできた人の API キーをそのまま付けて渡す。
+app.post(
+  '/mcp',
+  (_req, res, next) => (res.locals.viaApiKey ? next() : res.status(401).set('WWW-Authenticate', 'Bearer').json({error: 'API キーが必要です（Authorization: Bearer <キー>。キーは `reel mcp info` で確認できます）'})),
+  mcpPostHandler({
+    baseUrl: (req) => `http://127.0.0.1:${req.socket.localPort}`,
+    headers: (req) => ({Authorization: req.headers.authorization ?? ''}),
+  }),
+);
+app.all('/mcp', mcpMethodNotAllowed);
 app.get('/api/emotion-tags', (_req, res) => {res.setHeader('Cache-Control', 'no-store'); res.json(loadEmotionTags());});
 
 app.get('/api/health', async (_req, res) => {
@@ -251,5 +276,11 @@ const listener = app.listen(port, host, () => {
   const address = listener.address();
   const boundPort = typeof address === 'object' && address ? address.port : port;
   console.log(`Reel Studio server: http://${host}:${boundPort}  active=${state.activeSlug ?? '(none)'}  engine=${state.activeSlug ? (engineDiff(resolveProjectDir(state.activeSlug)).stale ? 'STALE' : 'ok') : '-'}`);
+  // `reel mcp`（stdio）と `reel mcp info` が、動いているサーバーを見つけられるように控える（ポートは起動ごとに変わりうる）
+  try {
+    recordMcpUrl(`http://127.0.0.1:${boundPort}`);
+  } catch (e) {
+    console.warn(`MCP の接続先を控えられませんでした: ${(e as Error).message}`);
+  }
   process.send?.({type: 'reel-ready', port: boundPort});
 });

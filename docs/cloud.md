@@ -165,6 +165,7 @@ npx vercel api "/v9/projects/<prj_…>/link?teamId=<team_…>" -X DELETE
 | `AUTH_GOOGLE_ID` / `AUTH_GOOGLE_SECRET` | Google Cloud の OAuth クライアント ID とシークレット |
 | `AUTH_ALLOWED_EMAILS` | 入ってよい Google のメールアドレス（カンマ区切り） |
 | `WORKER_TOKEN` | ランダム文字列。PC のワーカーと同じ値にする |
+| `REEL_API_KEY`（任意） | 外の AI・スクリプトから MCP（`/api/mcp`）と API を使うためのキー。24 文字以上のランダム文字列。未設定なら外部からは入れない（[mcp.md](mcp.md)） |
 | `FISH_API_KEY`（任意） | 音声のボイス一覧と試聴をクラウドから使う場合。生成そのものは PC が行う |
 | `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY`（任意） | 通知を使う場合。`node -e "console.log(JSON.stringify(require('web-push').generateVAPIDKeys()))"` |
 | `VAPID_SUBJECT`（任意） | 通知の連絡先。`mailto:you@example.com` |
