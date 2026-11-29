@@ -27,7 +27,7 @@ import {ReelDataSchema, type Cut, type ReelData, type Slot} from './schema/cuts'
 import type {Clip} from './schema/catalog';
 import type {Narration, NarrationSegment} from './schema/narration';
 import {narrationUsedSec} from './narration';
-import {cutFrames, cutRanges, round3, totalSec} from './timeline';
+import {cutFrames, cutRanges, isFastForward, round3, totalSec} from './timeline';
 import {HOOK_TOO_SHORT_SEC, TELOP_UNREADABLE_SEC} from './validate';
 import {SIMILAR_WINDOW, clipSeq, isSimilarShot, nextStage, pickSupplement, sharperFirst, shotStage, usableSpan} from './shot-variety';
 
@@ -101,7 +101,8 @@ type Entry = {kind: 'free'; portion: Portion} | {kind: 'fixed'; item: Item};
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
 /** 会話（subs）とロック済みは刻まない */
-export const isFixedCut = (c: Cut, slot?: Slot): boolean => (c.subs?.length ?? 0) > 0 || !!slot?.locked;
+/** 尺合わせで触らないカット。会話・固定に加え、早送り（2 倍超）は尺そのものが演出なので刻まない・伸ばさない */
+export const isFixedCut = (c: Cut, slot?: Slot): boolean => (c.subs?.length ?? 0) > 0 || !!slot?.locked || isFastForward(c);
 
 /**
  * 重み比例で total 個を配る（最大剰余法）。mins は各要素の最低個数。

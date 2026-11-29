@@ -247,7 +247,7 @@ export const Storyboard: React.FC<Props> = ({
                   <span className="sb-dur">{cutDurationSec(c).toFixed(1)}s</span>
                   <span className="sb-flags">
                     {slot?.locked && <span className="sb-flag" title="固定（再 plan で動かさない）">🔒</span>}
-                    {c.playbackRate && c.playbackRate !== 1 && <span className="sb-flag rate">{c.playbackRate}x</span>}
+                    {c.playbackRate && c.playbackRate !== 1 && <span className="sb-flag rate" title={c.playbackRate > 2 ? `早送り: 元 ${(c.outSec - c.inSec).toFixed(2)}s → ${((c.outSec - c.inSec) / c.playbackRate).toFixed(2)}s（無音）` : undefined}>{c.playbackRate > 2 ? "▶▶ " : ""}{c.playbackRate}x</span>}
                     {sev && (
                       <span className={`sb-flag ${sev === 'E' ? 'err' : 'warn'}`} title={sev === 'E' ? 'エラーあり' : '警告あり'}>
                         {sev === 'E' ? '!' : '?'}

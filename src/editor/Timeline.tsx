@@ -635,7 +635,7 @@ export const Timeline = forwardRef<TimelineHandle, Props>((props, ref) => {
                   </div>
                   <span className="ctl-no">{i + 1}</span>
                   <span className="ctl-flags">
-                    {c.playbackRate && c.playbackRate !== 1 && <span className="sb-flag rate">{c.playbackRate}x</span>}
+                    {c.playbackRate && c.playbackRate !== 1 && <span className="sb-flag rate" title={c.playbackRate > 2 ? `早送り: 元 ${(c.outSec - c.inSec).toFixed(2)}s → ${((c.outSec - c.inSec) / c.playbackRate).toFixed(2)}s（無音）` : undefined}>{c.playbackRate > 2 ? "▶▶ " : ""}{c.playbackRate}x</span>}
                     {sev && (
                       <span className={`sb-flag ${sev === 'E' ? 'err' : 'warn'}`} title={sev === 'E' ? 'エラーあり（右の検証で確認）' : '警告あり（右の検証で確認）'}>
                         {sev === 'E' ? '!' : '?'}

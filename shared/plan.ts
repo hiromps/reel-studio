@@ -7,7 +7,7 @@ import {isDefaultCrop, type AliasOp, type Cut, type Orientation, type ReelData, 
 import {FORMAT_SPECS} from './format-specs';
 import {applyAliasNames} from './alias';
 import {getPersona, type Persona} from './personas';
-import {cutDurationSec, snapSec, round3} from './timeline';
+import {NORMAL_RATE_MAX, cutDurationSec, snapSec, round3} from './timeline';
 import {minDisplaySec, withAzuEndCard} from './telop-text';
 import {stableHash} from './hash';
 
@@ -67,7 +67,7 @@ export type PlanResult = {
 
 // ───────────────────────── 内部型 ─────────────────────────
 
-type Range = {inSec: number; outSec: number; label: UsableRange['label']};
+type Range = {inSec: number; outSec: number; label: UsableRange['label']; /** 早送り倍率（この区間は丸ごとこの倍率で使う） */ rate?: number};
 
 type PoolClip = {
   clip: Clip;
@@ -171,7 +171,7 @@ const buildPool = (catalog: Catalog, brief: Brief): PoolClip[] => {
     .filter((c) => !c.user.ng && !ng.has(c.id))
     .map((clip) => {
       const usable = clip.usableRanges.filter((r) => r.label !== 'avoid' && r.outSec > r.inSec);
-      const ranges: Range[] = (usable.length ? usable.map((r) => ({inSec: r.inSec, outSec: Math.min(r.outSec, clip.probe.durationSec), label: r.label})) : defaultRanges(clip)).sort(
+      const ranges: Range[] = (usable.length ? usable.map((r) => ({inSec: r.inSec, outSec: Math.min(r.outSec, clip.probe.durationSec), label: r.label, ...(r.rate ? {rate: r.rate} : {})})) : defaultRanges(clip)).sort(
         (a, b) => LABEL_ORDER[a.label] - LABEL_ORDER[b.label] || a.inSec - b.inSec,
       );
       return {
@@ -186,8 +186,9 @@ const buildPool = (catalog: Catalog, brief: Brief): PoolClip[] => {
     .sort((a, b) => byId(a.clip, b.clip));
 };
 
-const remainingSec = (pc: PoolClip): number => pc.ranges.reduce((s, r) => s + (r.outSec - r.inSec), 0);
-const longestRange = (pc: PoolClip): number => pc.ranges.reduce((m, r) => Math.max(m, r.outSec - r.inSec), 0);
+const rangeSec = (r: Range): number => (r.outSec - r.inSec) / (r.rate ?? 1);
+const remainingSec = (pc: PoolClip): number => pc.ranges.reduce((s, r) => s + rangeSec(r), 0);
+const longestRange = (pc: PoolClip): number => pc.ranges.reduce((m, r) => Math.max(m, rangeSec(r)), 0);
 
 /** 使った区間を pool から消費する。残りが 0.8 秒以上なら再利用候補として残す */
 const consume = (pc: PoolClip, inSec: number, outSec: number) => {
@@ -197,6 +198,7 @@ const consume = (pc: PoolClip, inSec: number, outSec: number) => {
       next.push(r);
       continue;
     }
+    if (r.rate) continue; // 早送り区間は丸ごと 1 カットで使い切る（刻まない）
     if (inSec - r.inSec >= 0.8) next.push({inSec: r.inSec, outSec: round3(inSec), label: r.label});
     if (r.outSec - outSec >= 0.8) next.push({inSec: round3(outSec), outSec: r.outSec, label: r.label});
   }
@@ -215,6 +217,11 @@ const chooseRange = (pc: PoolClip, desired: number, fps: number, maxCutSec: numb
   };
   for (const r of pc.ranges) {
     const len = r.outSec - r.inSec;
+    if (r.rate) {
+      // 早送り区間: 丸ごと指定倍率で使う。早送り後の尺が上限に収まらないなら使わない（等速で刻まない）
+      if (!pc.isSpeech && len / r.rate <= maxCutSec + 0.001) return {inSec: snapSec(r.inSec, fps), outSec: snapSec(r.outSec, fps), rate: r.rate};
+      continue;
+    }
     if (r.label === 'motion-full' && len > maxCutSec && len <= maxCutSec * 1.5) {
       const rate = clamp(Math.ceil(len / maxCutSec / 0.25) * 0.25, rateRange[0], rateRange[1]);
       return {inSec: snapSec(r.inSec, fps), outSec: snapSec(r.outSec, fps), rate};
@@ -225,7 +232,7 @@ const chooseRange = (pc: PoolClip, desired: number, fps: number, maxCutSec: numb
       return {inSec: snapSec(inSec, fps), outSec: snapSec(out, fps)};
     }
   }
-  const longest = [...pc.ranges].sort((a, b) => b.outSec - b.inSec - (a.outSec - a.inSec) || a.inSec - b.inSec)[0];
+  const longest = pc.ranges.filter((r) => !r.rate).sort((a, b) => b.outSec - b.inSec - (a.outSec - a.inSec) || a.inSec - b.inSec)[0];
   if (!longest) return null;
   const len = longest.outSec - longest.inSec;
   if (len < 0.8) return null;
@@ -387,7 +394,7 @@ const reserveHook = (ctx: Ctx, slots: SlotDef[], assigned: Map<string, Assignmen
     pick = {inSec: snapSec(brief.hook.inSec, fps), outSec: snapSec(out, fps)};
   } else {
     pick = chooseRange(pc, hookSlot.desiredSec, fps, spec.tempo.maxCutSec, spec.tempo.playbackRateRange);
-    if (pick?.rate) pick = {inSec: pick.inSec, outSec: snapSec(Math.min(pick.outSec, pick.inSec + hookSlot.desiredSec), fps)};
+    if (pick?.rate && pick.rate <= NORMAL_RATE_MAX) pick = {inSec: pick.inSec, outSec: snapSec(Math.min(pick.outSec, pick.inSec + hookSlot.desiredSec), fps)};
   }
   if (!pick) throw new PlanError('HOOK_CLIP_UNUSABLE', `フック素材 ${pc.clip.id} に 0.8 秒以上使える区間が無い`);
   assigned.set(hookSlot.key, assignPick(ctx, hookSlot, pc, pick));
@@ -402,7 +409,7 @@ const reserveSignage = (ctx: Ctx, slots: SlotDef[], assigned: Map<string, Assign
   const revealSlot = slots.find((s) => s.role === 'reveal' && !assigned.has(s.key));
   const pickFor = (slot: SlotDef, pc: PoolClip): Pick | null => {
     const p = chooseRange(pc, slot.desiredSec, fps, spec.tempo.maxCutSec, spec.tempo.playbackRateRange);
-    if (p?.rate) return {inSec: p.inSec, outSec: snapSec(Math.min(p.outSec, p.inSec + slot.desiredSec), fps)};
+    if (p?.rate && p.rate <= NORMAL_RATE_MAX) return {inSec: p.inSec, outSec: snapSec(Math.min(p.outSec, p.inSec + slot.desiredSec), fps)};
     return p;
   };
   if (spec.reveal === 'late') {
@@ -638,7 +645,7 @@ const planFixed = (ctx: Ctx, targetSec: number): Assignment[] => {
       pick = {inSec: snapSec(brief.hook.inSec, fps), outSec: snapSec(Math.min(brief.hook.outSec, brief.hook.inSec + spec.tempo.maxCutSec, pc.clip.probe.durationSec), fps)};
     } else {
       pick = chooseRange(pc, desired, fps, spec.tempo.maxCutSec, spec.tempo.playbackRateRange);
-      if (pick?.rate) pick = {inSec: pick.inSec, outSec: snapSec(Math.min(pick.outSec, pick.inSec + desired), fps)};
+      if (pick?.rate && pick.rate <= NORMAL_RATE_MAX) pick = {inSec: pick.inSec, outSec: snapSec(Math.min(pick.outSec, pick.inSec + desired), fps)};
     }
     if (!pick) {
       warnings.push({code: 'FIXED_CLIP_SKIPPED', message: `固定順の clip ${pc.clip.id} に 0.8 秒以上使える区間が無い。飛ばす`, clipId: pc.clip.id});

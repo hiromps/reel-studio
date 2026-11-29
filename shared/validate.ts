@@ -6,7 +6,7 @@ import type {Brief} from './schema/brief';
 import type {FormatSpec} from './schema/format-spec';
 import type {Persona} from './personas';
 import {zoomResolutionWarning} from './zoom';
-import {cutDurationSec, cutRanges, telopGroupsOf, totalSec as totalSecOf, calcTotalFrames} from './timeline';
+import {FASTFORWARD_RATE_MAX, NORMAL_RATE_MAX, cutDurationSec, cutRanges, telopGroupsOf, totalSec as totalSecOf, calcTotalFrames} from './timeline';
 import {
   countChars,
   ellipsisCount,
@@ -207,10 +207,13 @@ export function validateCuts(input: unknown, ctx: ValidateContext = {}): Validat
     }
 
     if (rate !== undefined) {
-      if (rate <= 0.5 || rate > 2) E({code: 'PLAYBACK_RATE_RANGE', cutId: id, cutIndex: i, message: `playbackRate ${rate} は (0.5, 2] の外`});
+      if (rate <= 0.5 || rate > FASTFORWARD_RATE_MAX) E({code: 'PLAYBACK_RATE_RANGE', cutId: id, cutIndex: i, message: `playbackRate ${rate} は (0.5, ${FASTFORWARD_RATE_MAX}] の外（2 倍超は会話の無いカットの早送りのみ）`});
       if ((role === 'conversation' || (c.subs && c.subs.length)) && rate !== 1)
-        E({code: 'CONVERSATION_RATE', cutId: id, cutIndex: i, message: '会話クリップは倍速禁止（声のピッチが変わる）', fix: {type: 'setRate', payload: {playbackRate: null}}});
-      else if (![1, 1.25, 1.5].includes(rate)) W({code: 'PLAYBACK_RATE_UNUSUAL', cutId: id, cutIndex: i, message: `playbackRate ${rate} は 1 / 1.25 / 1.5 以外`});
+        E({code: 'CONVERSATION_RATE', cutId: id, cutIndex: i, message: rate > NORMAL_RATE_MAX ? `会話クリップは早送り禁止（${rate} 倍。声が聞き取れなくなる）` : '会話クリップは倍速禁止（声のピッチが変わる）', fix: {type: 'setRate', payload: {playbackRate: null}}});
+      else if (rate <= NORMAL_RATE_MAX && ![1, 1.25, 1.5].includes(rate)) W({code: 'PLAYBACK_RATE_UNUSUAL', cutId: id, cutIndex: i, message: `playbackRate ${rate} は 1 / 1.25 / 1.5 以外`});
+      // 台本上は会話でなくても、素材に発話がある（タグ・文字起こし）なら早送りしない
+      if (rate > NORMAL_RATE_MAX && role !== 'conversation' && !(c.subs && c.subs.length) && clip && (clip.tags?.hasSpeech || clip.tags?.kind === 'conversation' || (clip.speech?.length ?? 0) > 0))
+        E({code: 'CONVERSATION_RATE', cutId: id, cutIndex: i, message: `発話のある素材（${c.src}）は早送り禁止（${rate} 倍）`, fix: {type: 'setRate', payload: {playbackRate: null}}});
     }
 
     const prevIdx = lastIndexOfSrc.get(c.src);

@@ -2,6 +2,7 @@
 import React, {useEffect, useRef, useState} from 'react';
 import type {Cut, ReelData} from '@shared/schema';
 import {cutDurationSec} from '@shared/timeline';
+import {FastForwardControl} from './FastForwardControl';
 import {countChars, isPlaceholder} from '@shared/telop-text';
 import {applyReadingHints, NARRATION_RATE_MAX, NARRATION_RATE_MIN, narrationDisplayName, narrationRange, narrationRate, trimNarrationHead, trimNarrationTail, ttsReadingHints} from '@shared/narration';
 import {SFX_ROLES, SFX_ROLE_LABEL, sfxCategories, type SfxLibrary} from '@shared/sfx';
@@ -313,6 +314,7 @@ export const CutInspector: React.FC<Common & {index: number; focusTelop?: boolea
             <div className="hint">
               尺 <b>{cutDurationSec(c).toFixed(2)}s</b>
               {c.playbackRate && c.playbackRate !== 1 ? ` / ${c.playbackRate}x` : ''}
+              {c.playbackRate && c.playbackRate > 2 ? `（元 ${(c.outSec - c.inSec).toFixed(2)}s → 早送り・無音）` : ''}
             </div>
           </div>
         </div>
@@ -471,13 +473,13 @@ export const CutInspector: React.FC<Common & {index: number; focusTelop?: boolea
               </button>
             </span>
           </label>
-          <label title="倍速。空か 1 で等速">
+          <label title="倍速。空か 1 で等速（2 倍を超える早送りは右の「早送り」で）">
             倍速
             <input
               type="number"
               step={0.25}
               min={0.5}
-              max={2}
+              max={8}
               value={c.playbackRate ?? ''}
               placeholder="1"
               onChange={(e) =>
@@ -490,6 +492,18 @@ export const CutInspector: React.FC<Common & {index: number; focusTelop?: boolea
               }
             />
           </label>
+          <FastForwardControl
+            cut={c}
+            blockedReason={c.subs?.length ? "会話クリップは早送りできません" : clip?.tags?.hasSpeech ? "発話のある素材は早送りできません" : undefined}
+            onChange={(rate) =>
+              patchCut(index, (x) => {
+                const nx = {...x};
+                if (rate === null) delete nx.playbackRate;
+                else nx.playbackRate = rate;
+                return nx;
+              })
+            }
+          />
         </div>}
       </Section>
 

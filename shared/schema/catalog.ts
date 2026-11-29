@@ -45,6 +45,8 @@ export const UsableRangeSchema = z.object({
   outSec: z.number(),
   label: z.enum(['best', 'ok', 'motion-full', 'avoid']).default('ok'),
   note: z.string().optional(),
+  /** この区間を何倍速で使うか（早送り。2 倍超〜8 倍）。会話クリップでは無視。省略＝等速 */
+  rate: z.number().gt(2).max(8).optional(),
 });
 export type UsableRange = z.infer<typeof UsableRangeSchema>;
 

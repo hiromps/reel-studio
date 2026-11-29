@@ -4,6 +4,15 @@ import type {Cut, MainTelopDef, ReelData} from './schema/cuts';
 type CutTiming = Pick<Cut, 'inSec' | 'outSec' | 'playbackRate'>;
 type Timeline = {fps: number; cuts: CutTiming[]};
 
+/** 通常の倍速の上限。これを超える倍率は「早送り」（元の音は無音・会話クリップでは使えない） */
+export const NORMAL_RATE_MAX = 2;
+/** 早送りの上限 */
+export const FASTFORWARD_RATE_MAX = 8;
+/** 画面の選択肢に出す早送りの倍率 */
+export const FASTFORWARD_RATES: readonly number[] = [3, 4, 6, 8];
+/** 早送り（2 倍超）か */
+export const isFastForward = (c: {playbackRate?: number}): boolean => (c.playbackRate ?? 1) > NORMAL_RATE_MAX;
+
 /** カット尺（フレーム数）。倍速時は実時間が縮む。エンジンと同一式 */
 export const cutFrames = (c: CutTiming, fps: number): number =>
   Math.max(1, Math.round(((c.outSec - c.inSec) / (c.playbackRate ?? 1)) * fps));
