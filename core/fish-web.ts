@@ -43,6 +43,14 @@ type Session = {ctx: BrowserContext; page: Page; headless: boolean; channel: str
 let session: Session | null = null;
 let loginCtx: BrowserContext | null = null;
 let idleTimer: NodeJS.Timeout | null = null;
+/** 「生成」を押してから音声を受け取るまでの間だけ true */
+let generating = false;
+const TASK_URL_ANY = /api\.fish\.audio\/task/i;
+/**
+ * すでに受け取った・見かけた完成ファイル。履歴の一覧には前のブロックの分も「完成」として並ぶので、
+ * ここに入っているものは今回の音声として拾わない（前のブロックと同じ音声が入る不具合の対策）
+ */
+const knownResults = new Set<string>();
 /** ブラウザは 1 つなので、生成も状態確認も 1 つずつ順に通す */
 let chain: Promise<unknown> = Promise.resolve();
 const enqueue = <T>(fn: () => Promise<T>): Promise<T> => {
@@ -101,6 +109,13 @@ const acquire = async (): Promise<Session> => {
     const {ctx, channel} = await launch(headless);
     const page = ctx.pages()[0] ?? (await ctx.newPage());
     session = {ctx, page, headless, channel, voiceId: null};
+    // 生成していない間（画面を開いた直後・ブロックの合間）に流れてくる履歴は、すべて過去の音声
+    page.on('response', (r) => {
+      if (generating || r.status() >= 400 || !TASK_URL_ANY.test(r.url()) || !(r.headers()['content-type'] ?? '').includes('json')) return;
+      void r.json().then((json) => {
+        for (const u of allTaskResults(json)) knownResults.add(u);
+      }, () => {});
+    });
     ctx.on('close', () => {
       if (session?.ctx === ctx) session = null;
     });
@@ -250,6 +265,37 @@ const isAudio = (r: Response): boolean => {
 };
 const bare = (url: string) => url.split('?')[0].slice(0, 160);
 
+/** PC の時計のずれを見込む幅。サーバーの時刻が分かるときは狭く、分からないときは広く取る */
+const SKEW_KNOWN_MS = 5_000;
+const SKEW_UNKNOWN_MS = 120_000;
+
+type TaskItem = {state?: string; result?: unknown; created_at?: unknown};
+
+/**
+ * タスクの JSON から「今回押した生成」の完成ファイルだけを選ぶ。
+ * - known にあるもの（前のブロックで受け取った・押す前から履歴にあった）は外す
+ * - 押した時刻より前に作られたものは外す。serverSkewMs（サーバーの時刻 − PC の時刻）が分かればそれで比べる
+ */
+export const freshTaskResults = (json: unknown, opt: {known: ReadonlySet<string>; clickedAt: number; serverSkewMs: number | null}): string[] => {
+  const list = Array.isArray((json as {items?: unknown[]})?.items) ? (json as {items: unknown[]}).items : [json];
+  const out: string[] = [];
+  const floor = opt.serverSkewMs === null ? opt.clickedAt - SKEW_UNKNOWN_MS : opt.clickedAt + opt.serverSkewMs - SKEW_KNOWN_MS;
+  for (const it of list as TaskItem[]) {
+    if (!it || it.state !== 'finished' || typeof it.result !== 'string' || !AUDIO_URL.test(it.result)) continue;
+    if (opt.known.has(it.result) || out.includes(it.result)) continue;
+    const raw = typeof it.created_at === 'string' ? it.created_at : '';
+    const created = Date.parse(/[zZ]|[+-]\d\d:?\d\d$/.test(raw) ? raw : `${raw}Z`);
+    if (Number.isFinite(created) && created > floor) out.push(it.result);
+  }
+  return out;
+};
+
+/** タスクの JSON に出てくる完成ファイルを全部（押す前に見えたものを known に入れる用） */
+const allTaskResults = (json: unknown): string[] => {
+  const list = Array.isArray((json as {items?: unknown[]})?.items) ? (json as {items: unknown[]}).items : [json];
+  return (list as TaskItem[]).flatMap((it) => (it && typeof it.result === 'string' ? [it.result] : []));
+};
+
 const dumpDebug = async (page: Page, reason: string, seen: Seen[]): Promise<string> => {
   try {
     fs.mkdirSync(debugDir(), {recursive: true});
@@ -295,22 +341,28 @@ const generate = async (page: Page, signal?: AbortSignal): Promise<{takes: Buffe
   let clickedAt = Date.now();
   // 生成が終わると、タスクの JSON（GET /task/<id> など）に完成ファイルの場所が入る:
   //   {state: 'finished', result: 'https://platform.r2.fish.audio/tasks/<日付>/<id>.mp3', created_at, ...}
-  // 履歴の一覧にも同じ形で過去の分が並ぶので、押した後に作られたものだけ拾う
+  // 履歴の一覧にも同じ形で過去の分が並ぶ（直前のブロックの分も入る）ので、
+  // 押した後に作られ、まだ受け取っていないものだけ拾う
   const results: string[] = [];
+  let clicked = false;
+  let serverSkewMs: number | null = null;
   const collect = (json: unknown) => {
-    const list = Array.isArray((json as {items?: unknown[]})?.items) ? (json as {items: unknown[]}).items : [json];
-    for (const it of list as {state?: string; result?: unknown; created_at?: unknown}[]) {
-      if (!it || it.state !== 'finished' || typeof it.result !== 'string' || !AUDIO_URL.test(it.result) || results.includes(it.result)) continue;
-      const raw = typeof it.created_at === 'string' ? it.created_at : '';
-      const created = Date.parse(/[zZ]|[+-]\d\d:?\d\d$/.test(raw) ? raw : `${raw}Z`);
-      if (Number.isFinite(created) && created > clickedAt - 120_000) results.push(it.result);
+    // 押す前に見えた完成ファイルは、今回の音声ではない
+    if (!clicked) {
+      for (const u of allTaskResults(json)) knownResults.add(u);
+      return;
     }
+    for (const u of freshTaskResults(json, {known: knownResults, clickedAt, serverSkewMs})) if (!results.includes(u)) results.push(u);
   };
   const onResponse = (r: Response) => {
     const url = r.url();
     if (!/fish\.audio/i.test(url) || /\.(js|css|woff2?|png|jpe?g|webp|svg|ico)(\?|$)/i.test(url)) return;
     const entry: Seen = {status: r.status(), type: r.headers()['content-type'] ?? '', url: bare(url)};
     seen.push(entry);
+    // サーバーの時刻（Date ヘッダー）から PC の時計とのずれを知る。キャッシュされた応答（age 付き）は当てにしない
+    const headers = r.headers();
+    const serverNow = /api\.fish\.audio/i.test(url) && !headers.age ? Date.parse(headers.date ?? '') : NaN;
+    if (Number.isFinite(serverNow)) serverSkewMs = serverNow - Date.now();
     if (entry.type.includes('json') && /api\.fish\.audio\/task/i.test(url) && r.status() < 400) void r.json().then(collect, () => {});
     if (!isAudio(r) || r.status() >= 400) return;
     const order = got.started++;
@@ -334,6 +386,8 @@ const generate = async (page: Page, signal?: AbortSignal): Promise<{takes: Buffe
   page.on('response', onResponse);
   try {
     clickedAt = Date.now();
+    clicked = true;
+    generating = true;
     await generateButton(page).click({timeout: 10_000});
     const started = Date.now();
     const tried = new Set<string>();
@@ -370,6 +424,9 @@ const generate = async (page: Page, signal?: AbortSignal): Promise<{takes: Buffe
     throw e;
   } finally {
     page.off('response', onResponse);
+    generating = false;
+    // 今回見えた完成ファイルは、次のブロックでは拾わない
+    for (const u of results) knownResults.add(u);
   }
 };
 

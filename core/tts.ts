@@ -9,6 +9,7 @@
 // 鍵は環境変数 FISH_API_KEY か Settings「音声生成」（~/.reel-studio/settings.json）から取る。
 import fs from 'node:fs';
 import path from 'node:path';
+import {createHash} from 'node:crypto';
 import {execOk} from './exec';
 import {readBrief, readNarration, writeNarration} from './project';
 import {getPersona, listPersonas} from '../shared/personas';
@@ -26,6 +27,7 @@ import type {EmotionTags} from '../shared/emotion-tags';
 import {fishEmotionTag} from '../shared/emotion-tags';
 import {fishModelSupportsTags} from '../shared/fish-models';
 import {synthViaWeb} from './fish-web';
+import {trimEdgeSilence} from './silence';
 
 const ENDPOINT = 'https://api.fish.audio/v1/tts';
 /** fish-audio-sdk が既定で送っている値（session.js のコンストラクタ引数） */
@@ -299,6 +301,17 @@ const OUTLIER_MARGIN_SEC = 1.0;
 const OUTLIER_RETRIES = 2;
 
 const RETRY_STATUS = new Set([408, 425, 429, 500, 502, 503, 504]);
+/** 別の文なのに前のブロックと同じ音声が返ってきたとき、引き直す回数の上限 */
+const DUPLICATE_RETRIES = 2;
+
+/**
+ * 生成した wav の前後の無音を削る（Fish Audio は声の前後に長い間を付けて返すことがある）。
+ * 削れなくても音声そのものは使えるので、失敗は握りつぶす
+ */
+const trimEdges = async (file: string): Promise<string> => {
+  const cut = await trimEdgeSilence(file).catch(() => null);
+  return cut ? `（前 ${cut.headSec.toFixed(2)}秒・後ろ ${cut.tailSec.toFixed(2)}秒の無音を削除）` : '';
+};
 
 /** 1 ブロック生成。失敗は数回まで待って再試行する */
 const synth = async (env: FishEnv, body: TtsBody, signal?: AbortSignal): Promise<Buffer> => {
@@ -370,6 +383,7 @@ export const synthOne = async (
   fs.mkdirSync(path.dirname(opt.out), {recursive: true});
   const buf = await synth(env, ttsBody(text.trim(), opt.voice, speed, opt.latency || 'normal'), opt.signal);
   fs.writeFileSync(opt.out, buf);
+  await trimEdges(opt.out);
   return wavDurationSec(opt.out);
 };
 
@@ -473,6 +487,9 @@ export const generateTts = async (projectDir: string, opt: TtsOptions = {}): Pro
     return dur > expect * OUTLIER_RATIO + OUTLIER_MARGIN_SEC || dur < expect / OUTLIER_RATIO - OUTLIER_MARGIN_SEC;
   };
   const rerolled: string[] = [];
+  // Web 画面の経路は「いま作った音声」を画面の通信から拾うので、前のブロックの音声を取り違えることがあった。
+  // 別の文なのに中身がまったく同じ音声は取り違えなので、保存せずに引き直す
+  const madeAudio = new Map<string, {id: string; text: string}>();
 
   for (const [i, seg] of targets.entries()) {
     if (opt.signal?.aborted) break;
@@ -481,10 +498,24 @@ export const generateTts = async (projectDir: string, opt: TtsOptions = {}): Pro
     const chars = [...seg.text].length;
     let dur = 0;
     let tries = 0;
+    let dupTries = 0;
+    let trimNote = '';
     for (;;) {
+      const body = bodyFor(seg);
+      const buf = await synth(env, body, opt.signal);
+      if (env.mode === 'web') {
+        const sum = createHash('sha1').update(buf).digest('hex');
+        const same = madeAudio.get(sum);
+        if (same && same.text !== body.text) {
+          if (++dupTries > DUPLICATE_RETRIES) throw new Error(`${seg.id} の音声が ${same.id} と同じ内容で返ってきます（Web 画面から前のブロックの音声を受け取っています）。少し待ってから「音声を生成」をやり直してください`);
+          log(`  ${seg.id}: ${same.id} と同じ音声が返ってきたので引き直します（${dupTries}/${DUPLICATE_RETRIES}）`);
+          continue;
+        }
+        madeAudio.set(sum, {id: seg.id, text: body.text});
+      }
       tries++;
-      const buf = await synth(env, bodyFor(seg), opt.signal);
       fs.writeFileSync(file, buf);
+      trimNote = await trimEdges(file);
       dur = await wavDurationSec(file);
       if (!outlier(chars, dur) || tries > OUTLIER_RETRIES) break;
       log(`  ${seg.id} ${dur.toFixed(2)}s は ${chars}字 に対して不自然なので引き直します（${tries}/${OUTLIER_RETRIES}）`);
@@ -505,7 +536,7 @@ export const generateTts = async (projectDir: string, opt: TtsOptions = {}): Pro
     if (reelConfig && seg.trimSec && dur > seg.trimSec) log(`  ! ${seg.id}: 音声 ${dur.toFixed(2)}秒 が発話枠 ${seg.trimSec.toFixed(2)}秒 を超えます。末尾を切るため、カット尺・話速・台詞を調整してください`);
     made.push(seg.id);
     const note = outlier(chars, dur) ? ' ← 引き直しても不自然。聴いて確認してください' : tries > 1 ? `（${tries} 回目）` : '';
-    log(`  ${seg.id} ${chars}字 → ${dur.toFixed(2)}s（${(chars / Math.max(dur, 0.01)).toFixed(1)} 字/秒）${note}`);
+    log(`  ${seg.id} ${chars}字 → ${dur.toFixed(2)}s（${(chars / Math.max(dur, 0.01)).toFixed(1)} 字/秒）${note}${trimNote}`);
   }
   if (rerolled.length) log(`※ 長さが不自然で引き直したブロック: ${[...new Set(rerolled)].join(', ')}`);
   opt.onProgress?.(targets.length, targets.length, '完了');
