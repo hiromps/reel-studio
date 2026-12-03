@@ -27,7 +27,7 @@ import type {EmotionTags} from '../shared/emotion-tags';
 import {fishEmotionTag} from '../shared/emotion-tags';
 import {fishModelSupportsTags} from '../shared/fish-models';
 import {synthViaWeb} from './fish-web';
-import {trimEdgeSilence} from './silence';
+import {tightenPauses, trimEdgeSilence} from './silence';
 
 const ENDPOINT = 'https://api.fish.audio/v1/tts';
 /** fish-audio-sdk が既定で送っている値（session.js のコンストラクタ引数） */
@@ -305,12 +305,13 @@ const RETRY_STATUS = new Set([408, 425, 429, 500, 502, 503, 504]);
 const DUPLICATE_RETRIES = 2;
 
 /**
- * 生成した wav の前後の無音を削る（Fish Audio は声の前後に長い間を付けて返すことがある）。
+ * 生成した wav の前後の無音を削り、途中の長い間を詰める（Fish Audio は声の前後と句読点のあとに長い間を付けて返すことがある）。
  * 削れなくても音声そのものは使えるので、失敗は握りつぶす
  */
 const trimEdges = async (file: string): Promise<string> => {
   const cut = await trimEdgeSilence(file).catch(() => null);
-  return cut ? `（前 ${cut.headSec.toFixed(2)}秒・後ろ ${cut.tailSec.toFixed(2)}秒の無音を削除）` : '';
+  const pause = await tightenPauses(file).catch(() => null);
+  return (cut ? `（前 ${cut.headSec.toFixed(2)}秒・後ろ ${cut.tailSec.toFixed(2)}秒の無音を削除）` : '') + (pause ? `（途中の間 ${pause.count} か所を ${pause.cutSec.toFixed(2)}秒 詰めた）` : '');
 };
 
 /** 1 ブロック生成。失敗は数回まで待って再試行する */

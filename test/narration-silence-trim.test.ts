@@ -3,7 +3,7 @@ import {spawnSync} from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {edgeTrimRange, trimEdgeSilence} from '../core/silence';
+import {edgeTrimRange, pauseKeepRanges, tightenPauses, trimEdgeSilence} from '../core/silence';
 import {freshTaskResults} from '../core/fish-web';
 
 describe('生成した音声の前後の無音', () => {
@@ -16,6 +16,18 @@ describe('生成した音声の前後の無音', () => {
     expect(edgeTrimRange([{start: 1.4, end: 1.6}], 3)).toBeNull();
     expect(edgeTrimRange([{start: 0, end: 3}], 3)).toBeNull();
     expect(edgeTrimRange([{start: 0, end: 0.06}, {start: 2.9, end: 3}], 3)).toBeNull();
+  });
+});
+
+describe('生成した音声の途中の長い間', () => {
+  it('長い間は真ん中を抜いて 0.16 秒に詰め、短い間と前後の無音には触らない', () => {
+    // 1.0〜1.6 秒（0.6 秒の間）は詰める。2.5〜2.65 秒（0.15 秒）と、頭・お尻の無音はそのまま
+    expect(pauseKeepRanges([{start: 0, end: 0.3}, {start: 1, end: 1.6}, {start: 2.5, end: 2.65}, {start: 3.8, end: 4}], 4)).toEqual([{start: 0, end: 1.08}, {start: 1.52, end: 4}]);
+  });
+
+  it('詰める所が無ければ null', () => {
+    expect(pauseKeepRanges([{start: 1, end: 1.2}], 3)).toBeNull();
+    expect(pauseKeepRanges([], 3)).toBeNull();
   });
 });
 
@@ -68,4 +80,27 @@ describe('Web 画面の経路で、前のブロックの音声を拾わない', 
     expect(freshTaskResults(item('new', '2026-12-01T03:00:04', 'running'), {known: new Set(), clickedAt, serverSkewMs: 0})).toEqual([]);
     expect(freshTaskResults(item('new', '2026-12-01T03:00:04'), {known: new Set(), clickedAt, serverSkewMs: 0})).toEqual([url('new')]);
   });
+});
+
+describe.skipIf(!hasFfmpeg)('wav の途中の間を実際に詰める', () => {
+  it('1 秒の音・0.8 秒の間・1 秒の音が、約 2.16 秒になる', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'reel-pause-trim-'));
+    try {
+      const file = path.join(dir, 'a.wav');
+      const r = spawnSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'sine=f=440:d=1:r=44100', '-f', 'lavfi', '-i', 'sine=f=440:d=1:r=44100',
+        '-filter_complex', '[1:a]adelay=1800[b];[0:a][b]amix=inputs=2:duration=longest:normalize=0[out]', '-map', '[out]', file], {windowsHide: true});
+      expect(r.status).toBe(0);
+      const cut = await tightenPauses(file);
+      expect(cut).not.toBeNull();
+      expect(cut!.count).toBe(1);
+      expect(cut!.cutSec).toBeGreaterThan(0.55);
+      expect(cut!.durSec).toBeGreaterThan(2.1);
+      expect(cut!.durSec).toBeLessThan(2.3);
+      // もう一度かけても、それ以上は詰めない
+      expect(await tightenPauses(file)).toBeNull();
+      expect(fs.readdirSync(dir)).toEqual(['a.wav']);
+    } finally {
+      fs.rmSync(dir, {recursive: true, force: true});
+    }
+  }, 30000);
 });
