@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Reel Studio CLI。Claude（スキル）と人が同じ関数を叩く入口。
-//   reel knowledge [list] | show <id> [--json] | build --persona P [--id I] [--account A] [--posts file.json] [--no-fetch] [--note "…"]   （完成動画から構成ナレッジを作る）
+//   reel knowledge [list] | show <id> [--json] | build --persona P [--id I] [--slugs a,b] [--account A] [--posts file.json] [--no-fetch] [--note "…"]   （完成動画から構成ナレッジを作る）
 //   reel settings show [--json] | path | import-legacy [--from <dir>]   （設定の確認・旧来の置き場から Fish Audio の鍵を取り込む）
 //   reel personas list [--json]                                          （人格の一覧。編集は GUI の Settings）
 //   reel personas generate --id <id> [--label 名] [--instagram <ユーザー名> --count 6] [--projects a,b|all] [--base <人格id>] [--hint "補足"] [--overwrite] [--force] [--model m]
@@ -239,6 +239,8 @@ async function main() {
             id: str(flags, 'id'),
             label: str(flags, 'label'),
             persona: str(flags, 'persona'),
+            // --slugs a,b で、元にする案件を絞る（省略時は人格の完成動画すべて）
+            slugs: str(flags, "slugs")?.split(",").map((s) => s.trim()).filter(Boolean),
             account: str(flags, 'account'),
             // --no-fetch で Instagram を見に行かない（並び順と文言だけ作り直す）
             postCount: bool(flags, 'fetch', true) ? num(flags, 'count') : 0,
