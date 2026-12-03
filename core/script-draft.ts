@@ -1,4 +1,6 @@
 import {videoStylePrompt} from '../shared/video-style';
+import {knowledgePrompt, type Knowledge} from '../shared/knowledge';
+import {ThemeSchema} from '../shared/schema/cuts';
 import {hasReelCuts, readReelScript, reelCutsPath, readReelEditor} from './reel-cuts';
 import {draftReelSpeech} from './reel-speech-draft';
 import {cutRanges} from '../shared/timeline';
@@ -8,7 +10,7 @@ import {cutRanges} from '../shared/timeline';
 import {studioConfig} from '../studio.config';
 import {ensureLooks} from './look';
 import {loadCatalog} from './catalog';
-import {backupsDir, readBrief} from './project';
+import {backupsDir, readBrief, readCuts, readNarration, writeCuts, writeNarration} from './project';
 import {backupFile} from './json-io';
 import {runAgent, type AgentRun} from './agent';
 import {agentProgress} from './ai';
@@ -56,6 +58,8 @@ export type ScriptDraftOptions = {
   /** 依頼文（どんな動画にしたいか。自由な文章でよい） */
   request: string;
   model?: string;
+  /** 構成ナレッジ（過去の完成動画の並び順・定型文・固定設定）。渡すと台本の前提に足し、組み立て後に声とテーマを固定値へ揃える */
+  knowledge?: Knowledge | null;
   /** script.md を書いたあと、そのまま「台本から組み立てる」まで行う（既定 false） */
   assemble?: boolean;
   /** 組み立ての結果を cuts.json / narration.json に書く（既定 true） */
@@ -109,7 +113,8 @@ export async function aiScriptDraft(dir: string, opt: ScriptDraftOptions): Promi
   const untagged = usable.filter((c) => !c.tags).length;
   if (untagged) log(`! タグの無い素材が ${untagged} 本あります。先に「AI にタグ付けしてもらう」と台本の当たりが良くなります`);
   await ensureLooks(dir, {onLine: log}).catch(() => 0);
-  const targetSec = brief.targetSec ?? spec.targetSec[1];
+  const knowledge = opt.knowledge ?? null;
+  const targetSec = brief.targetSec ?? knowledge?.fixed.targetSec ?? spec.targetSec[1];
 
   const groups = shotGroups(usable);
   const clipLines = usable.map((c) => {
@@ -133,6 +138,7 @@ export async function aiScriptDraft(dir: string, opt: ScriptDraftOptions): Promi
     '依頼に無いことは、この案件の素材・事実・人格の文体から決める。',
     '',
     videoStylePrompt(brief.videoStyle),
+    knowledgePrompt(knowledge),
     scriptSkillPrompt(skill),
     '## 依頼',
     request,
@@ -173,6 +179,7 @@ export async function aiScriptDraft(dir: string, opt: ScriptDraftOptions): Promi
     .join('\n');
 
   log(`依頼文から台本を書く: 素材 ${usable.length} 本 / 目安 ${targetSec} 秒（model=${model}）`);
+  if (knowledge) log(`構成ナレッジを適用: ${knowledge.label}（完成動画 ${knowledge.videos.length} 本）`);
   if (useSkill) log(`台本スキルを適用: ${skill.fileName}（${scriptSkillInfo(skill.content).name} / ${brief.scriptSkill ? 'この案件で選択' : '設定の既定'}）`);
   const {onEvent} = agentProgress({onProgress: opt.onProgress, log, labels: {thinking: '依頼文と素材から台本を考えています', writing: '台本を書き出しています'}});
   const run: AgentRun<unknown> = await runAgent({cwd: dir, prompt, styleRules: true, schema: DRAFT_SCHEMA, model, timeoutMs: studioConfig.agent.timeoutMs, onLine: log, onEvent, signal: opt.signal});
@@ -201,6 +208,30 @@ export async function aiScriptDraft(dir: string, opt: ScriptDraftOptions): Promi
   if (opt.assemble) {
     log('続けて「台本から組み立てる」を実行します');
     ({assembled, textConfirmation} = await assembleScriptOrConfirm(dir, {model, write: opt.write !== false, force: opt.force, onLine: log, onProgress: opt.onProgress, signal: opt.signal}));
+    if (knowledge && assembled?.written) for (const line of applyKnowledgeFixed(dir, knowledge)) log(line);
   }
   return {plan, issues, fixes, script, scriptFile, costUsd: run.costUsd + (assembled?.costUsd ?? 0), assembled, textConfirmation};
 }
+
+/**
+ * 組み立てた案件の声・速さ・テーマを、ナレッジの固定値に揃える（並びと文言には触らない）。
+ * 音声をまだ作っていない段階で呼ぶので、既存の wav を作り直させることはない
+ */
+export const applyKnowledgeFixed = (dir: string, knowledge: Knowledge): string[] => {
+  const f = knowledge.fixed;
+  const done: string[] = [];
+  const narration = readNarration(dir);
+  if (narration && ((f.voiceId && narration.voice !== f.voiceId) || (f.speed && narration.speed !== f.speed))) {
+    writeNarration(dir, {...narration, ...(f.voiceId ? {voice: f.voiceId, ...(f.voiceTitle ? {voiceTitle: f.voiceTitle} : {})} : {}), ...(f.speed ? {speed: f.speed} : {})});
+    done.push(`声をナレッジの固定値に揃えました: ${f.voiceTitle ?? f.voiceId ?? narration.voiceTitle ?? '-'}（速さ ${f.speed ?? narration.speed ?? '-'}）`);
+  }
+  const theme = ThemeSchema.safeParse(f.theme);
+  if (theme.success) {
+    const cuts = readCuts(dir);
+    if (cuts.theme !== theme.data) {
+      writeCuts(dir, {...cuts, theme: theme.data}, {preserveOrder: true});
+      done.push(`テーマをナレッジの固定値に揃えました: ${theme.data}`);
+    }
+  }
+  return done;
+};

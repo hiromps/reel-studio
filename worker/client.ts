@@ -97,5 +97,7 @@ export class CloudClient {
   pushSfx = (lib: SfxLibrary) => this.call<{ok: true}>('POST', '/sfx', {lib});
   /** 参考動画のライブラリの一覧（名前・区間数・使っている案件）。スマホの「ライブラリから使う」用 */
   pushVideoStyles = (entries: unknown[]) => this.call<{ok: true; count: number}>('POST', '/video-styles', {entries});
+  /** 構成ナレッジ（MCP と画面から読むため、全文を送る） */
+  pushKnowledge = (entries: unknown[]) => this.call<{ok: true; count: number}>('POST', '/knowledge', {entries}, 60_000);
   pushReferenceLibrary = (entries: unknown[]) => this.call<{ok: true; count: number}>('POST', '/reference-library', {entries});
 }

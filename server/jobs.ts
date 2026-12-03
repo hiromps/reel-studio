@@ -32,6 +32,8 @@ import {describeReference, isReferenceAnalyzed} from '../shared/reference';
 import {generatePersona} from '../core/persona-study';
 import {refinePersona} from '../core/persona-refine';
 import {draftVideoStyle, saveVideoStyle} from '../core/video-style';
+import {readKnowledge, rebuildKnowledge} from '../core/knowledge';
+import {knowledgeSummary} from '../shared/knowledge';
 import {mixNarration} from '../core/mix';
 import {exportFinishedClips} from '../core/finished-clips';
 import {runBuild} from '../core/build';
@@ -288,7 +290,11 @@ export async function runJobBody(job: {type: JobType; slug: string; params: Reco
       case 'ai-script-draft': {
         if (!agentAvailable()) throw new Error(agentMissingMessage());
         const write = p.write !== false;
+        // knowledge に構成ナレッジの id を渡すと、過去の完成動画の並び順・定型文・固定設定を前提にする
+        const knowledge = typeof p.knowledge === 'string' && p.knowledge.trim() ? readKnowledge(p.knowledge.trim().toLowerCase()) : null;
+        if (typeof p.knowledge === 'string' && p.knowledge.trim() && !knowledge) throw new Error(`構成ナレッジがありません: ${p.knowledge}（knowledge-build で作るか、list_library の knowledge で id を確かめてください）`);
         const r = await aiScriptDraft(dir, {
+          knowledge,
           request: typeof p.request === 'string' ? p.request : '',
           model: typeof p.model === 'string' ? p.model : undefined,
           assemble: !!p.assemble,
@@ -434,6 +440,26 @@ export async function runJobBody(job: {type: JobType; slug: string; params: Reco
         });
         onLine('動画の型「' + snapshot.label + '」v' + snapshot.revision + ' を保存しました');
         return {snapshot};
+      }
+      // 完成した案件を数えて構成ナレッジを作り直す（AI は使わない。Instagram の投稿実績は取れたら付ける）
+      case 'knowledge-build': {
+        const list = (v: unknown): string[] | undefined => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : undefined);
+        const r = await rebuildKnowledge(
+          {
+            id: typeof p.id === 'string' ? p.id : undefined,
+            label: typeof p.label === 'string' ? p.label : undefined,
+            persona: typeof p.persona === 'string' ? p.persona : undefined,
+            slugs: list(p.slugs),
+            account: typeof p.account === 'string' ? p.account : undefined,
+            postCount: typeof p.postCount === 'number' ? p.postCount : undefined,
+            posts: p.posts,
+            pinned: p.pinned,
+            addNotes: list(p.addNotes),
+            removeNotes: list(p.removeNotes),
+          },
+          {onLine, signal},
+        );
+        return {knowledge: knowledgeSummary(r.knowledge), sequence: r.knowledge.sequence.map((s) => `${s.label} ${s.fromPct}〜${s.toPct}%`), skipped: r.skipped, fetchedPosts: r.fetchedPosts, ...(r.fetchError ? {fetchError: r.fetchError} : {})};
       }
       case 'ai-persona-refine': {
         if (!agentAvailable()) throw new Error(agentMissingMessage());

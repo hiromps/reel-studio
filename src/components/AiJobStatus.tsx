@@ -22,6 +22,7 @@ export const AI_JOB_LABEL: Record<string, string> = {
   'ai-persona-refine': 'AI が人格を磨いています',
   'ai-video-style': '過去案件の動画の型を言語化しています',
   'video-style-save': '動画の型を保存しています',
+  'knowledge-build': '完成動画から構成ナレッジを作っています',
   'reference-library': '参考動画のライブラリを更新中',
   winner: '二次活用版を作成中（レンダー→音声→mix→倍速）',
   build: '仕上げを実行中',

@@ -4,6 +4,7 @@
 // ローカル版とクラウド版は API の形が同じなので、このファイルは両方でそのまま使う。
 import {JOB_TYPES} from '../jobs';
 import {normalizeSlug} from '../project';
+import {knowledgePrompt, type Knowledge} from '../knowledge';
 import type {ApiClient} from './api-client';
 import type {McpServerDef, McpTool, McpToolResult} from './protocol';
 
@@ -73,13 +74,19 @@ const JOB_GUIDE = `主なジョブ（type）と params。slug は案件名。AI 
 
 【構成・文言】
 - ai-facts {force?}: 店舗情報を裏取りして brief に書く（AI）
-- ai-script-draft {request, assemble?}: 依頼文から台本（script.md）を書く。assemble:true なら続けてカット割りまで（AI）
+- ai-script-draft {request, assemble?, knowledge?}: 依頼文から台本（script.md）を書く。assemble:true なら続けてカット割りまで（AI）。knowledge に構成ナレッジの id を渡すと、過去の完成動画の並び順・定型文を前提にし、組み立て後に声とテーマを固定値へ揃える
 - ai-script {write?}: 保存済みの台本からカット割り（cuts.json）とナレーション原稿を組み立てる（AI）。write:false は案を見るだけ
 - ai-order {force?}: 並び順を AI が決める / ai-telop {force?}: 空のテロップを AI が埋める
 - ai-edit {instruction}: 自然言語の指示で cuts.json を直す（例:「3 カット目のテロップを短く」）（AI）
 - ai-narration: ナレーション原稿を書く（AI） / ai-caption {instruction?}: 投稿キャプションを書く（AI）
 - ai-reference {igUrl}: 参考リールを取り込んで型を分析 / ai-mimic: その型を写した台本とカット割りを作る（AI）
 - ai-hooks {count?}: 冒頭フックの候補を作る（AI）
+
+【構成ナレッジ】（案件に属さない。slug は不要）
+- knowledge-build {persona, id?, label?, account?, postCount?, posts?, pinned?, addNotes?, removeNotes?}: 書き出し済みの案件を数えて、並び順の型・定型の文言・固定する設定を JSON にまとめ直す（AI は使わない）。
+  persona は人格の id（その人格の案件だけ集計。id を省くと persona が id になる）。account は投稿実績を取る Instagram アカウント（省略時は人格の repostAccount）。
+  posts に Instagram の投稿一覧（キャプションと再生数・いいね数を持つ配列。他の MCP の get_user_posts / get_top_posts の結果そのままでよい）を渡すと、店名で動画に突き合わせて伸びた順に並べる。
+  pinned は手で固定する値 {targetSec, cutCount, cutSec, theme, voiceId, voiceTitle, speed, ttsModel, videoStyleId, format}。addNotes / removeNotes は次の台本で必ず守らせるメモ。どれも作り直しても残る
 
 【音】
 - tts {ids?, force?}: ナレーション音声を作る（Fish Audio。クレジットを消費）
@@ -121,6 +128,7 @@ const LIBRARY_PATHS: Record<string, string> = {
   'reference-library': '/api/reference-library',
   'narration-library': '/api/narration-library',
   'emotion-tags': '/api/emotion-tags',
+  knowledge: '/api/knowledge',
 };
 
 // ───────────────────────── ツール ─────────────────────────
@@ -343,7 +351,8 @@ ${JOB_GUIDE}`,
 - personas: 人格（語り口・構成の型・テロップの決まり）
 - voices: Fish Audio の声 / emotion-tags: 原稿に入れられる感情タグ
 - sfx: 効果音と BGM のライブラリ / fonts: テロップに使える自前フォント
-- video-styles: 動画の型 / reference-library: 分析済みの参考動画 / narration-library: 保存してあるナレーション`,
+- video-styles: 動画の型 / reference-library: 分析済みの参考動画 / narration-library: 保存してあるナレーション
+- knowledge: 構成ナレッジの一覧（過去の完成動画から集計した並び順・定型文・固定設定）。中身は get_knowledge で読む`,
     inputSchema: {type: 'object', properties: {kind: {type: 'string', enum: [...Object.keys(LIBRARY_PATHS), 'fonts']}}, required: ['kind']},
     readOnly: true,
     run: async (args, {api}) => {
@@ -352,6 +361,34 @@ ${JOB_GUIDE}`,
       const path = LIBRARY_PATHS[kind];
       if (!path) throw new Error(`kind は ${[...Object.keys(LIBRARY_PATHS), 'fonts'].join(' | ')}`);
       return (await api.get(path)).json;
+    },
+  },
+  {
+    name: 'get_knowledge',
+    title: '構成ナレッジを読む',
+    description: `構成ナレッジ（過去に仕上げた動画から集計した、並び順の型・定型のテロップとナレーション・固定する設定・投稿実績）を読む。台本を書く前に必ず読む。
+返り値:
+- fixed: 次の動画で固定する設定（尺・カット数・1 カットの秒・テーマ・声・速さ・音声モデル）
+- sequence: 並び順の型（役割ごとに、全体の何 % の位置・秒・カット数・画の種類・文言の例）
+- flows: よくある流れ / phrases: フック・締め・2 店以上で使った定型文 / performance: 伸びた動画（実績を取り込んでいれば）
+- videos: 手本にする動画（伸びた順。既定 5 本。videos で本数を変える）。各動画の区間ごとのテロップとナレーション全文
+- guide: 上をまとめた、台本を書くときの指示文
+台本の作り方は 2 通り: ① run_job の ai-script-draft に {request, knowledge:"<id>", assemble:true} を渡して Reel Studio の AI に書かせる。
+② 自分で書く: この内容と get_document の catalog / brief を読んで台本を書き、save_document の script で保存 → run_job の ai-script で組み立てる（声とテーマは narration / cuts に fixed の値を入れる）。`,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: {type: 'string', description: 'ナレッジの id（list_library の knowledge で確かめる。人格ごとに作るので、たいてい人格の id と同じ）'},
+        videos: {type: 'number', description: '手本の動画を何本返すか（既定 5、0〜50）'},
+      },
+      required: ['id'],
+    },
+    readOnly: true,
+    run: async (args, {api}) => {
+      const k = (await api.get(`/api/knowledge/${enc(str(args.id).trim().toLowerCase())}`)).json as Knowledge;
+      const n = Math.min(50, Math.max(0, Math.round(num(args.videos, 5))));
+      const {posts, videos, ...rest} = k;
+      return {...rest, videoCount: videos.length, postCount: posts.length, videos: videos.slice(0, n), guide: knowledgePrompt(k)};
     },
   },
   {
@@ -405,6 +442,10 @@ const INSTRUCTIONS = `Reel Studio は、飲食店の素材動画から縦型シ�
 6. 直す: run_job の ai-edit（自然言語の指示）か、get_document → save_document で cuts を直接直す
 7. validate_project で E が無いことを確かめ、run_job の still と get_image で見た目を確かめる
 8. get_project の build を見て、run_job の build（原稿 → 音声 → レンダー → 合成 → 納品）で仕上げる
+
+構成ナレッジ（過去の完成動画の勝ちパターン）:
+- 台本を書く前に list_library の knowledge → get_knowledge を読み、並び順の型・定型文・固定する設定に合わせる。ai-script-draft には knowledge に id を渡す
+- 動画を仕上げて投稿したら run_job の knowledge-build（persona を指定）で作り直すと、その動画がナレッジに加わる。Instagram の投稿一覧を posts に渡すと伸びた順で並ぶ
 
 決まりごと:
 - 編集の本体は cuts（カット割り）と narration（原稿と音）。保存は必ず「読む → 直す → etag を付けて全体を保存」

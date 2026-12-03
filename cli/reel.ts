@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // Reel Studio CLI。Claude（スキル）と人が同じ関数を叩く入口。
+//   reel knowledge [list] | show <id> [--json] | build --persona P [--id I] [--account A] [--posts file.json] [--no-fetch] [--note "…"]   （完成動画から構成ナレッジを作る）
 //   reel settings show [--json] | path | import-legacy [--from <dir>]   （設定の確認・旧来の置き場から Fish Audio の鍵を取り込む）
 //   reel personas list [--json]                                          （人格の一覧。編集は GUI の Settings）
 //   reel personas generate --id <id> [--label 名] [--instagram <ユーザー名> --count 6] [--projects a,b|all] [--base <人格id>] [--hint "補足"] [--overwrite] [--force] [--model m]
@@ -58,6 +59,8 @@ import path from 'node:path';
 import {studioConfig} from '../studio.config';
 import {loadSettings, maskSecret, mergeSettings, personasFile, saveSettings, settingsFile, settingsView} from '../core/settings';
 import {readLegacyFishEnv} from '../core/legacy-env';
+import {listKnowledge, readKnowledge, rebuildKnowledge} from '../core/knowledge';
+import {knowledgePrompt, knowledgeSummary} from '../shared/knowledge';
 import {claudeBinInfo} from '../core/agent';
 import {loadPersonasFromDisk} from '../core/personas-store';
 import {DEFAULT_INSTAGRAM_MCP_URL, PATH_KEYS, type SettingsPatch} from '../shared/schema/settings';
@@ -224,6 +227,40 @@ async function main() {
             : '未設定（ローカル専用）'
         }`,
       );
+      return;
+    }
+
+    // 構成ナレッジ（完成動画から集計した並び順の型・定型文・固定設定）
+    case 'knowledge': {
+      if (pos[0] === 'build') {
+        const file = str(flags, 'posts');
+        const r = await rebuildKnowledge(
+          {
+            id: str(flags, 'id'),
+            label: str(flags, 'label'),
+            persona: str(flags, 'persona'),
+            account: str(flags, 'account'),
+            // --no-fetch で Instagram を見に行かない（並び順と文言だけ作り直す）
+            postCount: bool(flags, 'fetch', true) ? num(flags, 'count') : 0,
+            posts: file ? JSON.parse(fs.readFileSync(path.resolve(file), 'utf8')) : undefined,
+            addNotes: str(flags, 'note') ? [str(flags, 'note')!] : undefined,
+          },
+          {onLine: (l) => err(l)},
+        );
+        if (bool(flags, 'json')) return out(JSON.stringify(knowledgeSummary(r.knowledge), null, 2));
+        return out(knowledgePrompt(r.knowledge));
+      }
+      if (pos[0] === 'show') {
+        const k = readKnowledge(pos[1] ?? '');
+        if (!k) throw new Error('構成ナレッジがありません: ' + (pos[1] ?? '（id を指定）'));
+        return out(bool(flags, 'json') ? JSON.stringify(k, null, 2) : knowledgePrompt(k));
+      }
+      const list = listKnowledge().map(knowledgeSummary);
+      if (bool(flags, 'json')) return out(JSON.stringify(list, null, 2));
+      out('| id | 名前 | 人格 | 動画 | 実績つき | 尺 | カット | 声 | 更新 |');
+      out('|---|---|---|---|---|---|---|---|---|');
+      for (const k of list) out(`| ${k.id} | ${k.label} | ${k.persona || '-'} | ${k.videos} | ${k.matchedPosts} | ${k.fixed.targetSec ?? '-'} | ${k.fixed.cutCount ?? '-'} | ${k.fixed.voiceTitle ?? '-'} | ${k.updatedAt.slice(0, 10)} |`);
+      out(`（${list.length} 件。作る: reel knowledge build --persona <人格の id>）`);
       return;
     }
 

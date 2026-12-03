@@ -19,6 +19,7 @@ import {safeFontFile} from '../../shared/schema/fonts';
 import {SfxSoundSchema, type SfxLibrary} from '../../shared/sfx';
 import type {LibraryIndexEntry} from '../../shared/reference';
 import {JOB_TYPES} from '../../shared/jobs';
+import {knowledgeSummary, type Knowledge} from '../../shared/knowledge';
 import {normalizeSlug} from '../../shared/project';
 import {NarrationLibraryEntrySchema, type NarrationLibraryEntry} from '../../shared/narration-library';
 import {NarrationSegmentSchema} from '../../shared/schema';
@@ -398,6 +399,22 @@ const EMPTY_SFX: SfxLibrary = {version: 1, sounds: []};
 miscRouter.get('/video-styles', async (_req, res) => {
   res.setHeader('Cache-Control', 'no-cache');
   res.json({entries: (await kvGet<{entries: unknown[]}>('video-styles'))?.entries ?? []});
+});
+
+// ───────────────────────── 構成ナレッジ（PC が全文を送ってくる） ─────────────────────────
+
+const knowledgeEntries = async (): Promise<Knowledge[]> => (await kvGet<{entries: Knowledge[]}>('knowledge'))?.entries ?? [];
+
+miscRouter.get('/knowledge', async (_req, res) => {
+  res.setHeader('Cache-Control', 'no-cache');
+  res.json({entries: (await knowledgeEntries()).map(knowledgeSummary)});
+});
+
+miscRouter.get('/knowledge/:id', async (req, res) => {
+  const k = (await knowledgeEntries()).find((x) => x.id === String(req.params.id).toLowerCase());
+  if (!k) return res.status(404).json({error: '構成ナレッジがありません: ' + req.params.id + '（PC で knowledge-build を実行すると入ります）'});
+  res.setHeader('Cache-Control', 'no-cache');
+  res.json(k);
 });
 
 miscRouter.get('/reference-library', async (_req, res) => {

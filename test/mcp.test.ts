@@ -153,6 +153,25 @@ describe('ツール', () => {
     expect(job.note).toContain('get_job');
   });
 
+  it('get_knowledge は投稿の生データを省き、手本の動画を絞って、台本用の指示文を付ける', async () => {
+    const video = (slug: string) => ({slug, shop: slug, persona: 'hiro', totalSec: 20, cutCount: 25, avgCutSec: 0.8, flow: 'hook>dish>close', beats: [{beat: 'hook', label: 'フック', fromSec: 0, toSec: 2, cuts: 2, kinds: ['eating'], telop: ['大阪で一番'], narration: []}], hook: {telop: '大阪で一番', narration: ''}, closing: {telop: '詳細はキャプションへ', narration: ''}});
+    const knowledge = {
+      version: 1, id: 'hiro', label: 'hiro の構成ナレッジ', persona: 'hiro', updatedAt: '2026-12-03T00:00:00.000Z',
+      fixed: {targetSec: 20, cutCount: 25}, pinned: {}, sequence: [], timeline: [], flows: [{flow: 'hook>dish>close', count: 3, slugs: []}],
+      phrases: {hook: [], closing: [], telop: [], narration: []}, notes: [],
+      videos: [video('a'), video('b'), video('c')], posts: [{key: 'p1', caption: 'a'}],
+    };
+    const {api, calls} = fakeApi({'GET /api/knowledge/hiro': () => ({json: knowledge}), 'GET /api/knowledge': () => ({json: {entries: [{id: 'hiro'}]}})});
+    const r = textOf(await call(api, 'get_knowledge', {id: 'Hiro', videos: 2})) as {videos: unknown[]; videoCount: number; postCount: number; posts?: unknown; guide: string; fixed: unknown};
+    expect(calls[0].path).toBe('/api/knowledge/hiro');
+    expect(r.videos).toHaveLength(2);
+    expect(r).toMatchObject({videoCount: 3, postCount: 1, fixed: {targetSec: 20, cutCount: 25}});
+    expect(r.posts).toBeUndefined();
+    expect(r.guide).toContain('構成ナレッジ: hiro の構成ナレッジ（完成動画 3 本');
+    expect(textOf(await call(api, 'list_library', {kind: 'knowledge'}))).toEqual({entries: [{id: 'hiro'}]});
+    expect(JOB_TYPES).toContain('knowledge-build');
+  });
+
   it('get_image は画像を base64 で返し、動画は断る。案件の外を指すパスは受けない', async () => {
     const bytes = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
     const {api, calls} = fakeApi({

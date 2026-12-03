@@ -55,6 +55,8 @@ export const JOB_TYPES = [
   'ai-video-style',
   /** 型の案を確定し、版履歴と SKILL.md を保存する（案件に属さない） */
   'video-style-save',
+  /** 完成した案件から構成ナレッジ（並び順・定型文・固定設定）を作り直す。Instagram の投稿実績も取り込む（案件に属さない） */
+  'knowledge-build',
   /** 参考動画のライブラリの操作（名前を付ける）。案件に属さない。クラウドから頼まれたときだけ出る（PC では直接ルートで行う） */
   'reference-library',
   'trial',
@@ -113,7 +115,7 @@ export const HEAVY_JOBS: ReadonlySet<JobType> = new Set<JobType>([
 ]);
 
 /** 案件に属さないジョブ（案件を開いていなくても投げられる） */
-export const PROJECTLESS_JOBS: ReadonlySet<JobType> = new Set<JobType>(['mosaic-setup', 'fonts', 'ai-persona', 'ai-persona-refine', 'reference-library', 'video-style-save']);
+export const PROJECTLESS_JOBS: ReadonlySet<JobType> = new Set<JobType>(['mosaic-setup', 'fonts', 'ai-persona', 'ai-persona-refine', 'reference-library', 'video-style-save', 'knowledge-build']);
 
 export const isHeavyJob = (type: string): boolean => HEAVY_JOBS.has(type as JobType);
 

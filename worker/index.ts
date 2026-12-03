@@ -37,6 +37,7 @@ import {canStartJob, PROJECTLESS_JOBS, type JobType} from '../shared/jobs';
 import {runJobBody, type JobRunCtx} from '../server/jobs';
 import {libraryIndex} from '../core/reference';
 import {listVideoStyles} from '../core/video-style';
+import {listKnowledge} from '../core/knowledge';
 import type {CloudJob} from '../cloud/store';
 import type {WorkerStatus} from '../cloud/worker-status';
 import {CloudClient, CloudError, cloudConfig} from './client';
@@ -310,6 +311,11 @@ const runOne = async (client: CloudClient, job: CloudJob): Promise<void> => {
       try { await client.pushVideoStyles(listVideoStyles()); }
       catch (e) { ctx.onLine('※ 型の一覧の反映に失敗: ' + (e as Error).message + '（次の同期で入ります）'); }
     }
+    // 作り直した構成ナレッジを、その場でクラウド（MCP とスマホ）から読めるようにする
+    if (job.type === 'knowledge-build' && !abort.signal.aborted) {
+      try { await client.pushKnowledge(listKnowledge()); }
+      catch (e) { ctx.onLine('※ 構成ナレッジの反映に失敗: ' + (e as Error).message + '（次の同期で入ります）'); }
+    }
     // 参考動画のライブラリ（分析の追加・名前の変更・使っている案件）も、その場でスマホの一覧に出す
     if ((job.type === 'ai-reference' || job.type === 'ai-persona' || job.type === 'reference-library') && !abort.signal.aborted) {
       try {
@@ -411,6 +417,7 @@ const sweep = async (client: CloudClient): Promise<void> => {
     await client.pushSfx(readLibrary());
     await client.pushReferenceLibrary(libraryIndex());
     await client.pushVideoStyles(listVideoStyles());
+    await client.pushKnowledge(listKnowledge());
     await client.pushSettings(await currentSettingsView());
     // 自前フォント（スマホのプレビューで PC と同じ絵を出すため）
     await syncFonts(client);

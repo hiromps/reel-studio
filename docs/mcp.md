@@ -78,7 +78,8 @@ stdio しか話せないクライアントからは、PC の `reel mcp` を中�
 | `validate_project` | いまのカット割りの検証（E はレンダーを止める問題） |
 | `plan_cuts` / `apply_script_plan` | 規則ベースで構成を組む／台本からの割り当て案を反映する |
 | `run_job` / `get_job` / `list_jobs` / `cancel_job` | 時間のかかる処理（素材の読み込み・AI・音声・レンダー・納品など、画面のボタンと同じジョブ） |
-| `list_library` | 人格・声・感情タグ・効果音と BGM・フォント・動画の型・参考動画・保存したナレーション |
+| `list_library` | 人格・声・感情タグ・効果音と BGM・フォント・動画の型・参考動画・保存したナレーション・構成ナレッジ |
+| `get_knowledge` | 構成ナレッジ（過去の完成動画から集計した並び順の型・定型文・固定する設定・投稿実績）を読む。台本を書く前に読む |
 | `get_image` | 素材の 1 コマ、書き出した静止画・サムネ・コマ一覧を画像で返す（AI が目で確かめる用） |
 
 動画編集の本体は `cuts`（カット割り）と `narration`（原稿と音）です。
@@ -90,6 +91,28 @@ stdio しか話せないクライアントからは、PC の `reel mcp` を中�
 
 ジョブの種類と引数は `run_job` の説明に一覧があります（AI クライアントには自動で渡ります）。
 `run_job` と `get_job` は `waitSec`（最大 45 秒）まで完了を待ち、終わらなければ途中の状態を返します。
+
+## 構成ナレッジ（過去の完成動画から台本を作る）
+
+書き出し済みの案件を数えて、「並び順の型・定型のテロップとナレーション・固定する設定」を 1 つの JSON にまとめたものです（`~/.reel-studio/knowledge/<id>.json`。人格ごとに 1 つ）。AI は使わずに集計するので、動画を仕上げるたびに作り直せば中身が育ちます。
+
+| 項目 | 中身 |
+|---|---|
+| `fixed` / `pinned` | 次の動画で固定する設定（尺・カット数・1 カットの秒・テーマ・声・速さ・音声モデル）。`pinned` は手で決めた値で、集計値より優先 |
+| `sequence` | 並び順の型。役割（フック・自己紹介・場所・証明・提供・いただきます・料理・店名リビール・締め）ごとの位置・秒・カット数・画の種類・文言の例 |
+| `timeline` | 動画を 10 等分した位置ごとの、役割と画の割合 |
+| `flows` / `phrases` | よくある流れ、フック・締め・2 店以上で使った定型文 |
+| `performance` / `videos[].post` | Instagram の投稿実績（取り込んだとき）。伸びた順に並び、上位が手本になる |
+| `notes` | 次の台本で必ず守らせるメモ |
+
+使い方:
+
+1. **作る・更新する**: `run_job` の `knowledge-build` に `{persona: "hiro"}`。動画を仕上げたあとにもう一度実行すると、その動画が加わります。PC では `reel knowledge build --persona hiro`
+2. **投稿実績を入れる**: Instagram の MCP（growgram など）の `get_user_posts` / `get_top_posts` の結果を、そのまま `posts` に渡します（`{persona: "hiro", posts: [...]}`）。キャプションに店名がある投稿を動画に突き合わせます。Settings に Instagram の MCP の鍵があれば、`account`（省略時は人格の再投稿アカウント）の投稿を自分で取りに行きます
+3. **固定する・メモを足す**: `{persona: "hiro", pinned: {targetSec: 20, cutCount: 25, ttsModel: "drama-3"}, addNotes: ["冒頭に地名を入れない"]}`。作り直しても残ります
+4. **台本を作る**: `get_knowledge` を読んでから、`run_job` の `ai-script-draft` に `{request: "…", knowledge: "hiro", assemble: true}`。並び順と定型文を前提に台本を書き、組み立てたあとに声とテーマを固定値へ揃えます。自分（外の AI）で書くなら、`get_knowledge` の `guide` と手本の動画を読んで `save_document` の `script` に保存し、`ai-script` で組み立てます
+
+数字は過去の動画の観測値です。再生数を保証するものではありません。
 
 ## REST API をそのまま使う
 

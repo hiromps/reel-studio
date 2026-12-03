@@ -42,6 +42,7 @@ import {
 import type {WorkerStatus} from '../worker-status';
 
 import {VideoStyleEntrySchema} from '../../shared/video-style';
+import {KnowledgeSchema} from '../../shared/knowledge';
 
 export const workerRouter = Router();
 workerRouter.get('/modal/jobs/:id', async (req, res) => {
@@ -64,6 +65,12 @@ workerRouter.post('/video-styles', async (req, res) => {
   const parsed = VideoStyleEntrySchema.array().safeParse(req.body?.entries);
   if (!parsed.success) return res.status(400).json({error: '動画の型の形式が不正です'});
   await kvSet('video-styles', {entries: parsed.data, updatedAt: new Date().toISOString()});
+  res.json({ok: true, count: parsed.data.length});
+});
+workerRouter.post('/knowledge', async (req, res) => {
+  const parsed = KnowledgeSchema.array().max(50).safeParse(req.body?.entries);
+  if (!parsed.success) return res.status(400).json({error: '構成ナレッジの形式が不正です'});
+  await kvSet('knowledge', {entries: parsed.data, updatedAt: new Date().toISOString()});
   res.json({ok: true, count: parsed.data.length});
 });
 
