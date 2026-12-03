@@ -6,14 +6,17 @@
 // - PC に入っている Chrome / Edge を playwright-core で起動する（ブラウザは同梱しない）
 // - ログインは人がする。専用プロファイル（<設定の置き場>/fish-web-profile）にログイン状態が残る。
 //   パスワードはここを通らない。ボット検知の回避もしない（止められたら窓を出す設定で人が通す）
+// - ログイン用の窓だけは playwright を通さず、ブラウザをふつうに起動する。自動操作中のブラウザでは
+//   Google がログインを断り、メールアドレスでのログインも確認画面を通らないため（人が操作する窓なので操作は要らない）
 // - 画面の部品は 2026-11-24 に確かめたもの。Fish Audio が画面を変えると動かなくなるので、
 //   失敗したときは <設定の置き場>/fish-web-debug/ に画面の写しと通信の一覧を残す
 // - Fish Audio の利用規約は自動化された手段でのアクセスを禁じている。使う人が承知のうえで切り替える
+import {spawn, type ChildProcess} from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type {BrowserContext, Page, Response} from 'playwright-core';
-import {execOk} from './exec';
+import {exec, execOk, isWindows} from './exec';
 import {loadSettings, settingsDir} from './settings';
 
 const TTS_URL = 'https://fish.audio/ja/app/text-to-speech/';
@@ -41,7 +44,8 @@ export type FishWebRequest = {text: string; voiceId: string; speed: number; volu
 
 type Session = {ctx: BrowserContext; page: Page; headless: boolean; channel: string; voiceId: string | null};
 let session: Session | null = null;
-let loginCtx: BrowserContext | null = null;
+/** ログイン用の窓（ふつうに起動したブラウザ） */
+let loginProc: ChildProcess | null = null;
 let idleTimer: NodeJS.Timeout | null = null;
 /** 「生成」を押してから音声を受け取るまでの間だけ true */
 let generating = false;
@@ -86,10 +90,39 @@ const closeSession = async () => {
   await s?.ctx.close().catch(() => {});
 };
 
+/** PC に入っているブラウザの実行ファイル（launch の CHANNELS と同じ順で探す） */
+const findBrowser = (): {exe: string; channel: string} | null => {
+  const env = process.env;
+  const win = (rel: string) => [env.PROGRAMFILES, env['PROGRAMFILES(X86)'], env.LOCALAPPDATA].filter((b): b is string => !!b).map((b) => path.join(b, rel));
+  const byChannel: Record<(typeof CHANNELS)[number], string[]> = isWindows
+    ? {chrome: win('Google/Chrome/Application/chrome.exe'), msedge: win('Microsoft/Edge/Application/msedge.exe')}
+    : process.platform === 'darwin'
+      ? {chrome: ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'], msedge: ['/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge']}
+      : {chrome: ['/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/opt/google/chrome/chrome'], msedge: ['/usr/bin/microsoft-edge', '/usr/bin/microsoft-edge-stable', '/opt/microsoft/msedge/msedge']};
+  for (const channel of CHANNELS) {
+    const exe = byChannel[channel].find((p) => fs.existsSync(p));
+    if (exe) return {exe, channel};
+  }
+  return null;
+};
+
+const loginOpen = (): boolean => loginProc !== null && loginProc.exitCode === null && loginProc.signalCode === null;
+
 const closeLogin = async () => {
-  const c = loginCtx;
-  loginCtx = null;
-  await c?.close().catch(() => {});
+  const p = loginProc;
+  loginProc = null;
+  if (!p || p.exitCode !== null || p.signalCode !== null) return;
+  const exited = new Promise<void>((resolve) => p.once('exit', () => resolve()));
+  const within = (ms: number) => Promise.race([exited.then(() => true), new Promise<boolean>((resolve) => setTimeout(() => resolve(false), ms))]);
+  // いきなり落とすと直前のログイン（Cookie）が書き込まれないことがあるので、まず窓を閉じる合図を送る
+  if (isWindows && p.pid) await exec('taskkill', ['/PID', String(p.pid)]).catch(() => {});
+  else p.kill('SIGTERM');
+  if (!(await within(8000))) {
+    p.kill();
+    await within(3000);
+  }
+  // プロファイルの鍵が外れるまで少し待つ
+  await new Promise((resolve) => setTimeout(resolve, 500));
 };
 
 /** プロセス終了時や設定を変えたときに呼ぶ */
@@ -531,34 +564,32 @@ export const synthViaWeb = (req: FishWebRequest, opt: {signal?: AbortSignal} = {
 
 export type FishWebStatus = {ok: boolean; loggedIn: boolean | null; browser: string | null; loginWindowOpen: boolean; message: string};
 
-/** 窓を出して fish.audio を開く。ログインは人がする（終わったら窓を閉じるか、そのまま生成を始めてよい） */
+/** ふつうのブラウザの窓で fish.audio を開く。ログインは人がする（終わったら窓を閉じる。開いたまま生成を始めたら、こちらで閉じる） */
 export const openFishWebLogin = (): Promise<FishWebStatus> =>
   enqueue(async () => {
     await closeSession();
     await closeLogin();
-    const {ctx, channel} = await launch(false);
-    loginCtx = ctx;
-    ctx.on('close', () => {
-      if (loginCtx === ctx) loginCtx = null;
+    const found = findBrowser();
+    if (!found) throw new Error('Chrome か Edge が見つかりませんでした。どちらかをインストールしてください');
+    fs.mkdirSync(fishWebProfileDir(), {recursive: true});
+    const proc = spawn(found.exe, [`--user-data-dir=${fishWebProfileDir()}`, '--no-first-run', '--no-default-browser-check', '--new-window', TTS_URL], {stdio: 'ignore'});
+    await new Promise<void>((resolve, reject) => {
+      proc.once('spawn', () => resolve());
+      proc.once('error', (e) => reject(new Error(`ブラウザを起動できませんでした（${e.message}）`)));
     });
-    const page = ctx.pages()[0] ?? (await ctx.newPage());
-    await page.goto(TTS_URL, {waitUntil: 'domcontentloaded', timeout: 60_000}).catch(() => {});
-    return {ok: true, loggedIn: null, browser: channel, loginWindowOpen: true, message: 'ログイン用の窓を開きました。fish.audio にログインしたら「ログイン状態を確認」を押してください'};
+    loginProc = proc;
+    proc.once('exit', () => {
+      if (loginProc === proc) loginProc = null;
+    });
+    return {ok: true, loggedIn: null, browser: found.channel, loginWindowOpen: true, message: 'ログイン用の窓を開きました。fish.audio にログインしたら、その窓を閉じてから「ログイン状態を確認」を押してください'};
   });
 
-/** いまログインできているか。ログイン用の窓が開いていればそこで、無ければ裏で開いて確かめる */
+/** いまログインできているか。裏で開いて確かめる（ログイン用の窓が開いている間は確かめられない） */
 export const fishWebStatus = (): Promise<FishWebStatus> =>
   enqueue(async () => {
     try {
-      if (loginCtx) {
-        const page = loginCtx.pages().find((p) => p.url().includes('fish.audio')) ?? loginCtx.pages()[0];
-        if (!page) return {ok: false, loggedIn: null, browser: null, loginWindowOpen: true, message: 'ログイン用の窓にページがありません。窓を閉じてやり直してください'};
-        if (!page.url().startsWith(TTS_URL)) return {ok: false, loggedIn: null, browser: null, loginWindowOpen: true, message: 'ログインの途中です。終わってからもう一度押してください'};
-        await generateButton(page).waitFor({state: 'visible', timeout: 20_000});
-        const out = await loggedOut(page);
-        if (!out) await closeLogin();
-        return {ok: !out, loggedIn: !out, browser: null, loginWindowOpen: out, message: out ? 'まだログインしていません。開いている窓でログインしてください' : 'ログインを確認しました。窓は閉じました'};
-      }
+      // 窓が開いている間は同じプロファイルを使えない。途中で閉じるとログインが無駄になるので、人が閉じるのを待つ
+      if (loginOpen()) return {ok: false, loggedIn: null, browser: null, loginWindowOpen: true, message: 'ログイン用の窓が開いています。ログインが終わったら窓を閉じて、もう一度押してください'};
       const s = await acquire();
       try {
         s.voiceId = null;
@@ -571,6 +602,6 @@ export const fishWebStatus = (): Promise<FishWebStatus> =>
         release();
       }
     } catch (e) {
-      return {ok: false, loggedIn: null, browser: null, loginWindowOpen: !!loginCtx, message: `確認できませんでした: ${(e as Error).message.split('\n')[0]}`};
+      return {ok: false, loggedIn: null, browser: null, loginWindowOpen: loginOpen(), message: `確認できませんでした: ${(e as Error).message.split('\n')[0]}`};
     }
   });
