@@ -162,6 +162,36 @@ const dismissPromos = async (page: Page) => {
   }
 };
 
+/**
+ * 生成ボタンを押したあとに出る「プランを選択してアップグレード」の画面を閉じる。
+ * 閉じれば今の枠のまま使えるので、課金の操作（アップグレードのボタン）には触らない。閉じたら true
+ */
+const dismissUpgrade = async (page: Page): Promise<boolean> => {
+  const found = await page
+    .evaluate(() => {
+      for (const d of document.querySelectorAll('[role="dialog"],[role="alertdialog"]')) {
+        if (!/アップグレード|Upgrade/i.test((d as HTMLElement).innerText ?? '')) continue;
+        if (d.querySelector('[role="slider"]') || d.querySelector('button[aria-label*="Google"]')) continue;
+        const buttons = [...d.querySelectorAll('button')];
+        // 「閉じる」と書かれたボタン。無ければ、文字の無いアイコンだけのボタン（右上の ×）
+        const btn =
+          buttons.find((b) => /^(close|閉じる)$/i.test(((b.textContent ?? '').trim() || b.getAttribute('aria-label')) ?? '')) ??
+          buttons.find((b) => !(b.textContent ?? '').trim() && b.querySelector('svg') !== null);
+        if (btn) {
+          (btn as HTMLElement).click();
+          return 'clicked';
+        }
+        return 'open';
+      }
+      return 'none';
+    })
+    .catch(() => 'none');
+  if (found === 'none') return false;
+  if (found === 'open') await page.keyboard.press('Escape').catch(() => {});
+  await page.waitForTimeout(500);
+  return true;
+};
+
 const openPage = async (s: Session, voiceId: string | null) => {
   const {page} = s;
   const url = voiceId ? `${TTS_URL}?modelId=${encodeURIComponent(voiceId)}` : TTS_URL;
@@ -391,10 +421,17 @@ const generate = async (page: Page, signal?: AbortSignal): Promise<{takes: Buffe
     await generateButton(page).click({timeout: 10_000});
     const started = Date.now();
     const tried = new Set<string>();
+    let reclicks = 0;
     for (;;) {
       aborted(signal);
       await page.waitForTimeout(700);
       if (await authDialogOpen(page)) throw new Error(FISH_WEB_LOGIN_NEEDED);
+      // アップグレードの案内が出たら閉じる。生成が始まっていなければ、生成ボタンを押し直す（2 回まで）
+      if ((await dismissUpgrade(page)) && !got.started && !got.takes.length && !results.length && reclicks < 2) {
+        reclicks++;
+        clickedAt = Date.now();
+        await generateButton(page).click({timeout: 10_000}).catch(() => {});
+      }
       // 完成ファイルの場所が分かったら、それを取りにいく（いちばん確実）
       const url = results.find((u) => !tried.has(u));
       if (url) {
