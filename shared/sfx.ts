@@ -16,10 +16,11 @@ import {narrationUsedSec} from './narration';
  * - telop: 主要テロップの出現（ポップ・ピョコ）。全テロップではなく序盤の数枚だけ
  * - transition: 場面の切り替わり（ウーシュ・スワイプ）。同じ被写体が続く箇所には置かない
  * - reveal: 店名・正体が出る瞬間（キラッ・ジャーン）
- * - eat: 実食・シズルのカット（シャキ・パクッ）
+ * - eat: 実食のカット（シャキ・パクッ）
+ * - sizzle: 焼く・炙るカット（ジューッ）。音が登録されていなければ eat の音を当てる
  * - outro: 締め（余韻・ポン）
  */
-export const SFX_ROLES = ['hook', 'telop', 'transition', 'reveal', 'eat', 'outro'] as const;
+export const SFX_ROLES = ['hook', 'telop', 'transition', 'reveal', 'eat', 'sizzle', 'outro'] as const;
 export type SfxRole = (typeof SFX_ROLES)[number];
 
 export const SFX_ROLE_LABEL: Record<SfxRole, string> = {
@@ -27,7 +28,8 @@ export const SFX_ROLE_LABEL: Record<SfxRole, string> = {
   telop: 'テロップ出現',
   transition: '場面転換',
   reveal: '店名リビール',
-  eat: '実食・シズル',
+  eat: '実食',
+  sizzle: '焼く・炙る（シズル）',
   outro: '締め',
 };
 
@@ -120,7 +122,7 @@ export type SfxCandidate = {at: number; role: SfxRole; why: string};
  *   - eat: 実食・シズルのカット頭
  *   - outro: 最後のテロップグループの頭
  */
-export const sfxCandidates = (cuts: ReelData, opt: {revealAt?: number; eatAtList?: number[]; transitionAtList?: number[]} = {}): SfxCandidate[] => {
+export const sfxCandidates = (cuts: ReelData, opt: {revealAt?: number; eatAtList?: number[]; sizzleAtList?: number[]; transitionAtList?: number[]} = {}): SfxCandidate[] => {
   const out: SfxCandidate[] = [];
   const ranges = cutRanges(cuts);
   if (!ranges.length) return out;
@@ -139,7 +141,8 @@ export const sfxCandidates = (cuts: ReelData, opt: {revealAt?: number; eatAtList
 
   for (const at of opt.transitionAtList ?? []) out.push({at, role: 'transition', why: '被写体が変わるカット境界'});
   if (opt.revealAt !== undefined) out.push({at: opt.revealAt, role: 'reveal', why: '店名リビール'});
-  for (const at of opt.eatAtList ?? []) out.push({at, role: 'eat', why: '実食・シズル'});
+  for (const at of opt.eatAtList ?? []) out.push({at, role: 'eat', why: '実食'});
+  for (const at of opt.sizzleAtList ?? []) out.push({at, role: 'sizzle', why: '焼く・炙るカット'});
 
   const last = groups[groups.length - 1];
   if (last && groups.length > 1) out.push({at: last.from / cuts.fps, role: 'outro', why: '締めのテロップ'});
@@ -148,7 +151,7 @@ export const sfxCandidates = (cuts: ReelData, opt: {revealAt?: number; eatAtList
 };
 
 /** 役割の優先度（間隔が足りず 1 つ選ぶときに強い方を残す） */
-const ROLE_PRIORITY: Record<SfxRole, number> = {hook: 100, reveal: 90, outro: 70, eat: 60, telop: 50, transition: 40};
+const ROLE_PRIORITY: Record<SfxRole, number> = {hook: 100, reveal: 90, outro: 70, eat: 60, sizzle: 60, telop: 50, transition: 40};
 
 /**
  * 候補を間隔・個数で間引く。**近い候補は優先度の高い役割を残す**。
@@ -187,7 +190,8 @@ export const assignSounds = (candidates: readonly SfxCandidate[], lib: SfxLibrar
   const missing = new Set<SfxRole>();
   const seq = new Map<SfxRole, number>();
   for (const c of candidates) {
-    const sound = soundsForRole(lib, c.role)[0];
+    // sizzle に音が登録されていないライブラリでは、これまでどおり eat の音を当てる
+    const sound = soundsForRole(lib, c.role)[0] ?? (c.role === 'sizzle' ? soundsForRole(lib, 'eat')[0] : undefined);
     if (!sound) {
       missing.add(c.role);
       continue;

@@ -1,5 +1,7 @@
 import {videoStylePrompt} from '../shared/video-style';
 import {knowledgePrompt, type Knowledge} from '../shared/knowledge';
+import {applyKnowledgeFinish} from './knowledge-finish';
+import {autoPlaceSfx} from './sfx';
 import {ThemeSchema} from '../shared/schema/cuts';
 import {hasReelCuts, readReelScript, reelCutsPath, readReelEditor} from './reel-cuts';
 import {draftReelSpeech} from './reel-speech-draft';
@@ -208,7 +210,11 @@ export async function aiScriptDraft(dir: string, opt: ScriptDraftOptions): Promi
   if (opt.assemble) {
     log('続けて「台本から組み立てる」を実行します');
     ({assembled, textConfirmation} = await assembleScriptOrConfirm(dir, {model, write: opt.write !== false, force: opt.force, onLine: log, onProgress: opt.onProgress, signal: opt.signal}));
-    if (knowledge && assembled?.written) for (const line of applyKnowledgeFixed(dir, knowledge)) log(line);
+    if (knowledge && assembled?.written) {
+      for (const line of [...applyKnowledgeFixed(dir, knowledge), ...applyKnowledgeFinish(dir, knowledge)]) log(line);
+      // 効果音の決まりがあるナレッジは、効果音もここで置いてしまう（あとから sfx-auto をやり直しても同じ決まりが当たる）
+      if (knowledge.finish?.sfx.length) await autoPlaceSfx(dir, {knowledge: knowledge.id, onLine: log});
+    }
   }
   return {plan, issues, fixes, script, scriptFile, costUsd: run.costUsd + (assembled?.costUsd ?? 0), assembled, textConfirmation};
 }

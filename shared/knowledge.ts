@@ -8,6 +8,7 @@ import {z} from 'zod';
 import type {Catalog} from './schema/catalog';
 import type {ReelData} from './schema/cuts';
 import type {Narration} from './schema/narration';
+import {KnowledgeFinishSchema, finishPrompt, type KnowledgeFinish} from './knowledge-finish';
 
 // ───────────────────────── 区間の役割 ─────────────────────────
 
@@ -191,6 +192,8 @@ export const KnowledgeSchema = z.object({
     .optional(),
   /** 人が足した学び（作り直しても残る） */
   notes: z.array(z.object({text: z.string().min(1).max(400), addedAt: z.string()})).max(100),
+  /** 仕上げの決まり（毎回同じカット・録音・効果音）。作り直しても残る。当てるのは core/knowledge-finish.ts */
+  finish: KnowledgeFinishSchema.optional(),
   videos: z.array(KnowledgeVideoSchema),
   /** 取り込んだ投稿（突き合わせの元。作り直しても残る） */
   posts: z.array(KnowledgePostSchema).max(2000),
@@ -430,6 +433,8 @@ export type BuildKnowledgeInput = {
   /** 前の版。pinned・notes・posts を引き継ぐ */
   prev?: Knowledge | null;
   pinned?: KnowledgeFixed;
+  /** 仕上げの決まり。渡すと差し替え、省くと前の版のまま */
+  finish?: KnowledgeFinish;
   ttsModel?: string;
   now?: string;
 };
@@ -562,6 +567,7 @@ export const buildKnowledge = (input: BuildKnowledgeInput): Knowledge => {
     },
     ...(performance ? {performance} : {}),
     notes: input.prev?.notes ?? [],
+    ...(input.finish ?? input.prev?.finish ? {finish: input.finish ?? input.prev?.finish} : {}),
     videos,
     posts,
   });
@@ -619,5 +625,6 @@ export const knowledgePrompt = (k?: Knowledge | null): string => {
     perf ? `投稿実績（${perf.matched} 本を突き合わせ・再生の中央値 ${perf.medianPlays}）。伸びた順: ${perf.top.map((t) => `${t.shop} ${t.plays}（${t.totalSec} 秒・${t.cutCount} カット・${t.flow}・フック「${t.hook}」）`).join(' ／ ')}` : '投稿実績はまだ取り込んでいない（並び順は本数の多さで選んでいる）。',
     perf?.topVsRest ? `上位と残りの差（相関）: 尺 ${perf.topVsRest.totalSec[0]} 秒 対 ${perf.topVsRest.totalSec[1]} 秒 / カット数 ${perf.topVsRest.cutCount[0]} 対 ${perf.topVsRest.cutCount[1]} / 1 カット ${perf.topVsRest.avgCutSec[0]} 秒 対 ${perf.topVsRest.avgCutSec[1]} 秒` : '',
     k.notes.length ? `作り手のメモ（必ず守る）:\n${k.notes.map((n) => `- ${n.text}`).join('\n')}` : '',
+    finishPrompt(k.finish),
   ].filter(Boolean).join('\n');
 };

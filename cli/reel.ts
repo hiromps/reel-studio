@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Reel Studio CLI。Claude（スキル）と人が同じ関数を叩く入口。
-//   reel knowledge [list] | show <id> [--json] | build --persona P [--id I] [--slugs a,b] [--account A] [--posts file.json] [--no-fetch] [--note "…"]   （完成動画から構成ナレッジを作る）
+//   reel knowledge [list] | show <id> [--json] | build --persona P [--id I] [--slugs a,b] [--account A] [--posts file.json] [--no-fetch] [--note "…"] [--finish file.json]   （完成動画から構成ナレッジを作る）
+//   reel knowledge apply --project P [--knowledge I] [--no-sfx]   （固定値と仕上げの決まりを案件に当てる）
 //   reel settings show [--json] | path | import-legacy [--from <dir>]   （設定の確認・旧来の置き場から Fish Audio の鍵を取り込む）
 //   reel personas list [--json]                                          （人格の一覧。編集は GUI の Settings）
 //   reel personas generate --id <id> [--label 名] [--instagram <ユーザー名> --count 6] [--projects a,b|all] [--base <人格id>] [--hint "補足"] [--overwrite] [--force] [--model m]
@@ -61,6 +62,8 @@ import {loadSettings, maskSecret, mergeSettings, personasFile, saveSettings, set
 import {readLegacyFishEnv} from '../core/legacy-env';
 import {listKnowledge, readKnowledge, rebuildKnowledge} from '../core/knowledge';
 import {knowledgePrompt, knowledgeSummary} from '../shared/knowledge';
+import {applyKnowledgeFinish, projectKnowledgeId} from '../core/knowledge-finish';
+import {applyKnowledgeFixed} from '../core/script-draft';
 import {claudeBinInfo} from '../core/agent';
 import {loadPersonasFromDisk} from '../core/personas-store';
 import {DEFAULT_INSTAGRAM_MCP_URL, PATH_KEYS, type SettingsPatch} from '../shared/schema/settings';
@@ -246,11 +249,23 @@ async function main() {
             postCount: bool(flags, 'fetch', true) ? num(flags, 'count') : 0,
             posts: file ? JSON.parse(fs.readFileSync(path.resolve(file), 'utf8')) : undefined,
             addNotes: str(flags, 'note') ? [str(flags, 'note')!] : undefined,
+            // --finish file.json で、仕上げの決まり（決まったカット・録音・効果音）を置き換える
+            finish: str(flags, 'finish') ? JSON.parse(fs.readFileSync(path.resolve(str(flags, 'finish')!), 'utf8')) : undefined,
           },
           {onLine: (l) => err(l)},
         );
         if (bool(flags, 'json')) return out(JSON.stringify(knowledgeSummary(r.knowledge), null, 2));
         return out(knowledgePrompt(r.knowledge));
+      }
+      if (pos[0] === 'apply') {
+        // 固定値と仕上げの決まりを、いまある案件に当てる（--knowledge 省略時は台本を作ったときのナレッジ）
+        const dir = projectFromFlags(flags);
+        const id = str(flags, 'knowledge') ?? projectKnowledgeId(dir);
+        const k = id ? readKnowledge(id) : null;
+        if (!k) return err(id ? `その構成ナレッジはありません: ${id}` : '--knowledge <id> を指定してください');
+        for (const l of [...applyKnowledgeFixed(dir, k), ...applyKnowledgeFinish(dir, k)]) out(l);
+        if (k.finish?.sfx.length && bool(flags, 'sfx', true)) await autoPlaceSfx(dir, {knowledge: k.id, onLine: (l) => out(l)});
+        return;
       }
       if (pos[0] === 'show') {
         const k = readKnowledge(pos[1] ?? '');
@@ -968,6 +983,7 @@ async function main() {
           max: num(flags, 'max'),
           minGapSec: num(flags, 'gap'),
           exclude: exclude.length ? exclude : undefined,
+          knowledge: str(flags, 'knowledge'),
           write: !bool(flags, 'dry'),
           onLine: (l) => out(l),
         });

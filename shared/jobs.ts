@@ -57,6 +57,8 @@ export const JOB_TYPES = [
   'video-style-save',
   /** 完成した案件から構成ナレッジ（並び順・定型文・固定設定）を作り直す。Instagram の投稿実績も取り込む（案件に属さない） */
   'knowledge-build',
+  /** 構成ナレッジの固定値と仕上げの決まり（決まったカット・録音・効果音）を、いまある案件に当てる */
+  'knowledge-apply',
   /** 参考動画のライブラリの操作（名前を付ける）。案件に属さない。クラウドから頼まれたときだけ出る（PC では直接ルートで行う） */
   'reference-library',
   'trial',

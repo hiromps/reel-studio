@@ -10,10 +10,13 @@ import {readJsonFile, writeJsonAtomic} from './json-io';
 import {readCuts, readNarration, writeNarration} from './project';
 import {loadCatalog} from './catalog';
 import {studioConfig} from '../studio.config';
-import {SfxLibrarySchema, assignSounds, checkSfx, sfxCandidates, thinCandidates, type SfxLibrary, type SfxPlacementOptions, type SfxRole, type SfxSound} from '../shared/sfx';
+import {SFX_DEFAULTS, SfxLibrarySchema, assignSounds, checkSfx, sfxCandidates, thinCandidates, type SfxLibrary, type SfxPlacementOptions, type SfxRole, type SfxSound} from '../shared/sfx';
 import {cutRanges, totalSec} from '../shared/timeline';
 import type {Cut, ReelData} from '../shared/schema/cuts';
 import type {Sfx} from '../shared/schema/narration';
+import {applyFinishSfx, telopSpan} from '../shared/knowledge-finish';
+import {readKnowledge} from './knowledge';
+import {projectKnowledgeId} from './knowledge-finish';
 
 const AUDIO_EXT = new Set(['.mp3', '.wav', '.m4a', '.ogg', '.opus', '.flac']);
 
@@ -106,7 +109,9 @@ export const scanLibrary = async (opt: {onLine?: (l: string) => void} = {}): Pro
 // ───────────────────────── 自動配置 ─────────────────────────
 
 /** 実食・シズル寄りのカット（catalog のタグで判定） */
-const EAT_KINDS = new Set(['eating', 'sizzle']);
+const EAT_KINDS = new Set(['eating']);
+/** 焼く・炙るカット。食べていないので「パクッ」ではなくシズルの音を当てる */
+const SIZZLE_KINDS = new Set(['sizzle']);
 
 /**
  * cuts.json と catalog.json から役割つきの候補を出す。
@@ -123,6 +128,7 @@ export const placementInputs = (projectDir: string, cuts: ReelData) => {
 
   const transitionAtList: number[] = [];
   const eatAtList: number[] = [];
+  const sizzleAtList: number[] = [];
   let revealAt: number | undefined;
 
   cuts.cuts.forEach((c, i) => {
@@ -132,6 +138,7 @@ export const placementInputs = (projectDir: string, cuts: ReelData) => {
     // 被写体が変わる境界だけ。同じ素材・同じ被写体の連続では鳴らさない（うるさくなる）
     if (i > 0 && clip?.tags?.subject && prev?.tags?.subject && clip.tags.subject !== prev.tags.subject) transitionAtList.push(at);
     if (clip?.tags?.kind && EAT_KINDS.has(clip.tags.kind) && (clip.tags.sizzleScore ?? 0) >= 4) eatAtList.push(at);
+    if (clip?.tags?.kind && SIZZLE_KINDS.has(clip.tags.kind) && (clip.tags.sizzleScore ?? 0) >= 4) sizzleAtList.push(at);
     // 店名が読める看板カットの最初＝リビール
     if (revealAt === undefined && clip?.tags?.signage && (clip.tags.signageSize ?? 'none') !== 'none' && i > 0) revealAt = at;
   });
@@ -140,7 +147,7 @@ export const placementInputs = (projectDir: string, cuts: ReelData) => {
   const slotReveal = (cuts.meta?.slots ?? []).findIndex((s) => /reveal/i.test(String((s as {role?: string}).role ?? '')));
   if (slotReveal >= 0 && ranges[slotReveal]) revealAt = ranges[slotReveal].startSec;
 
-  return {transitionAtList, eatAtList, revealAt};
+  return {transitionAtList, eatAtList, sizzleAtList, revealAt};
 };
 
 export type AutoSfxResult = {sfx: Sfx[]; missing: SfxRole[]; issues: ReturnType<typeof checkSfx>; videoSec: number; candidates: number};
@@ -150,19 +157,32 @@ export type AutoSfxResult = {sfx: Sfx[]; missing: SfxRole[]; issues: ReturnType<
  * ライブラリに役割が割り当てられていない音は使わない（＝何も置かない）ので、
  * まず library.json の roles を埋めてもらう前提。
  */
-export const autoPlaceSfx = async (projectDir: string, opt: SfxPlacementOptions & {write?: boolean; onLine?: (l: string) => void} = {}): Promise<AutoSfxResult> => {
+export const autoPlaceSfx = async (projectDir: string, opt: SfxPlacementOptions & {write?: boolean; onLine?: (l: string) => void; /** 効果音の決まりを引く構成ナレッジの id。省略時は案件に残っている id（台本を作ったときのもの） */ knowledge?: string} = {}): Promise<AutoSfxResult> => {
   const log = opt.onLine ?? (() => {});
   const cuts = readCuts(projectDir);
   const videoSec = opt.videoSec ?? totalSec(cuts);
   const lib = readLibrary();
   const inputs = placementInputs(projectDir, cuts);
   const all = sfxCandidates(cuts, inputs);
-  const thinned = thinCandidates(all, videoSec, opt);
-  const {sfx, missing} = assignSounds(thinned, lib);
+  // 構成ナレッジの効果音の決まり（冒頭の長さ・挨拶のジャンプの音など）
+  const knowledgeId = opt.knowledge ?? projectKnowledgeId(projectDir);
+  const finish = knowledgeId ? readKnowledge(knowledgeId)?.finish : undefined;
+  if (opt.knowledge && !readKnowledge(opt.knowledge)) throw new Error('その構成ナレッジはありません: ' + opt.knowledge);
+  // 決まりで音を置く位置は先に取っておく: その近くの候補を外し、個数の上限からも引く（団子と置きすぎを防ぐ）
+  const reserved = (finish?.sfx ?? []).flatMap((r) => (r.telop ? [telopSpan(cuts, r.telop)?.startSec] : [])).filter((t): t is number => t !== undefined);
+  const minGap = opt.minGapSec ?? SFX_DEFAULTS.minGapSec;
+  const open = reserved.length ? all.filter((c) => c.role === 'hook' || !reserved.some((t) => Math.abs(c.at - t) < minGap)) : all;
+  const max = opt.max ?? Math.max(2, Math.round(videoSec * SFX_DEFAULTS.perSec));
+  const thinned = thinCandidates(open, videoSec, {...opt, max: reserved.length ? Math.max(1, max - reserved.length) : opt.max});
+  const assigned = assignSounds(thinned, lib);
+  const missing = assigned.missing;
+  const ruled = finish?.sfx.length ? applyFinishSfx(assigned.sfx, cuts, finish) : {sfx: assigned.sfx, log: [] as string[]};
+  const sfx = ruled.sfx;
   const narration = readNarration(projectDir);
   const issues = checkSfx(sfx, {videoSec, lib, minGapSec: opt.minGapSec, narration: narration?.segments});
 
   log(`効果音の候補 ${all.length} → 間引き ${thinned.length} → 音が当たったもの ${sfx.length}（動画 ${videoSec.toFixed(2)} 秒）`);
+  for (const l of ruled.log) log(`  ${l}`);
   for (const s of sfx) log(`  ${s.at.toFixed(2)}s [${s.role}] ${s.label ?? s.file}`);
   if (missing.length) log(`  ! 役割に音が登録されていません: ${missing.join(', ')}（sfx/library.json の roles を埋めてください）`);
   for (const i of issues) log(`  ${i.severity} ${i.code} ${i.message}`);

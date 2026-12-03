@@ -11,6 +11,7 @@ import {loadCatalog} from './catalog';
 import {instagramMcpEnv} from './instagram-mcp';
 import {mcpInitialize, mcpToolJson} from '../shared/instagram-mcp';
 import {findPersona} from '../shared/personas';
+import {KnowledgeFinishSchema} from '../shared/knowledge-finish';
 import {
   buildKnowledge, editKnowledgeNotes, KnowledgeFixedSchema, KnowledgeSchema, normalizePost, summarizeVideo,
   type Knowledge, type KnowledgePost, type KnowledgeVideo,
@@ -120,6 +121,8 @@ export type KnowledgeBuildParams = {
   pinned?: unknown;
   addNotes?: string[];
   removeNotes?: string[];
+  /** 仕上げの決まり（決まったカット・録音・効果音）。渡すと丸ごと置き換える。省略時は前の版のまま */
+  finish?: unknown;
 };
 
 export type KnowledgeBuildResult = {knowledge: Knowledge; skipped: string[]; fetchedPosts: number; fetchError?: string};
@@ -163,6 +166,7 @@ export async function rebuildKnowledge(p: KnowledgeBuildParams, opt: {onLine?: (
     posts: [...fetched, ...given],
     prev,
     pinned: p.pinned ? KnowledgeFixedSchema.parse(p.pinned) : undefined,
+    finish: p.finish ? KnowledgeFinishSchema.parse(p.finish) : undefined,
     ttsModel: loadSettings().tts.modelId,
   });
   if (p.addNotes?.length || p.removeNotes?.length) knowledge = editKnowledgeNotes(knowledge, p.addNotes, p.removeNotes);

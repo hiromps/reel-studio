@@ -104,6 +104,7 @@ stdio しか話せないクライアントからは、PC の `reel mcp` を中�
 | `flows` / `phrases` | よくある流れ、フック・締め・2 店以上で使った定型文 |
 | `performance` / `videos[].post` | Instagram の投稿実績（取り込んだとき）。伸びた順に並び、上位が手本になる |
 | `notes` | 次の台本で必ず守らせるメモ |
+| `finish` | 仕上げの決まり。毎回入れるカット（挨拶など）・録音済みの声・効果音。台本を組み立てた直後にアプリが自動で入れる |
 
 使い方:
 
@@ -111,6 +112,27 @@ stdio しか話せないクライアントからは、PC の `reel mcp` を中�
 2. **投稿実績を入れる**: Instagram の MCP（growgram など）の `get_user_posts` / `get_top_posts` の結果を、そのまま `posts` に渡します（`{persona: "hiro", posts: [...]}`）。キャプションに店名がある投稿を動画に突き合わせます。Settings に Instagram の MCP の鍵があれば、`account`（省略時は人格の再投稿アカウント）の投稿を自分で取りに行きます
 3. **固定する・メモを足す**: `{persona: "hiro", pinned: {targetSec: 20, cutCount: 25, ttsModel: "drama-3"}, addNotes: ["冒頭に地名を入れない"]}`。作り直しても残ります
 4. **台本を作る**: `get_knowledge` を読んでから、`run_job` の `ai-script-draft` に `{request: "…", knowledge: "hiro", assemble: true}`。並び順と定型文を前提に台本を書き、組み立てたあとに声とテーマを固定値へ揃えます。自分（外の AI）で書くなら、`get_knowledge` の `guide` と手本の動画を読んで `save_document` の `script` に保存し、`ai-script` で組み立てます
+5. **毎回入れるものを決める（仕上げの決まり）**: `knowledge-build` に `finish` を渡します。PC では `reel knowledge build --persona hiro --finish finish.json`
+
+   ```json
+   {
+     "inserts": [{"label": "挨拶", "atSec": 3.2, "cuts": [
+       {"original": "後ろ向きに腰に手", "inSec": 1.9, "outSec": 2.7, "telop": "どうも、おいしーを届ける"},
+       {"original": "横向きに立ち", "inSec": 1.7, "outSec": 2.5, "telop": "おっしーです！"}
+     ]}],
+     "voices": [{"telop": "詳細はキャプションへ", "libraryId": "<音声ライブラリの id>", "offsetSec": -0.05}],
+     "sfx": [
+       {"role": "hook", "trimSec": 1},
+       {"telop": "おっしーです！", "file": "07_場面転換/ピューンと逃げる.mp3", "gainDb": -4, "trimSec": 1}
+     ]
+   }
+   ```
+
+   - `inserts`: 決まったカット。`original` は素材の元ファイル名の一部（固定素材フォルダの動画を想定）。台本が同じテロップのカットを書いていれば素材と切り出し位置だけ揃え、無ければ `atSec` 以降の最初の境界に入れて、同じテロップが続く所から同じ本数を外します（フックと締めは崩しません）
+   - `voices`: そのテロップの頭に、音声ライブラリの録音を置きます。同じ文を読む読み上げブロックは外します。録音なので音声生成で作り直されません
+   - `sfx`: `role` を書くとその役割の音を上書き（長さ・音量・音源）、`telop` を書くとそのテロップの頭に決まった音を置きます。近くの自動の音は置かず、個数の上限にも数えます
+   - `ai-script-draft` に `knowledge` を付けて組み立てると、ここまでが自動で入ります。カットを手で直したあとは `run_job` の `knowledge-apply`（PC では `reel knowledge apply --project <案件>`）で当て直せます。`sfx-auto` をやり直しても同じ決まりが当たります
+   - 固定素材が案件に読み込まれていない・音声ライブラリに録音が無いときは、入れずにログの `!` の行で知らせます。reel-cuts 形式の案件には未対応です
 
 数字は過去の動画の観測値です。再生数を保証するものではありません。
 

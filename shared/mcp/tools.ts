@@ -87,11 +87,13 @@ const JOB_GUIDE = `主なジョブ（type）と params。slug は案件名。AI 
   persona は人格の id（その人格の案件だけ集計。id を省くと persona が id になる）。account は投稿実績を取る Instagram アカウント（省略時は人格の repostAccount）。
   posts に Instagram の投稿一覧（キャプションと再生数・いいね数を持つ配列。他の MCP の get_user_posts / get_top_posts の結果そのままでよい）を渡すと、店名で動画に突き合わせて伸びた順に並べる。
   pinned は手で固定する値 {targetSec, cutCount, cutSec, theme, voiceId, voiceTitle, speed, ttsModel, videoStyleId, format}。addNotes / removeNotes は次の台本で必ず守らせるメモ。どれも作り直しても残る
+  finish は仕上げの決まり {inserts:[{label, atSec, cuts:[{original（素材の元ファイル名の一部）, inSec, outSec, telop}]}], voices:[{telop, libraryId（音声ライブラリの id）, offsetSec?}], sfx:[{role, trimSec?, gainDb?, file?} | {telop, file, trimSec?, gainDb?}]}。毎回入れる挨拶のカット・録音済みの声・効果音を書いておくと、台本の組み立てのあとに自動で入る（渡すと丸ごと置き換え）
+- knowledge-apply {knowledge?, sfx?}（slug 必須）: ナレッジの固定値と仕上げの決まりを、いまある案件に当て直す（決まったカットを入れる・録音をテロップの頭に置く・効果音を置き直す）。knowledge を省くと台本を作ったときのナレッジ。カットを手で直したあとに使う
 
 【音】
 - tts {ids?, force?}: ナレーション音声を作る（Fish Audio。クレジットを消費）
 - telop-tts {fingerprint}: テロップの文言をそのまま読み上げ音声にする（Fish Audio）
-- sfx-auto {max?, minGapSec?}: 効果音を自動で置く / mix: 声・BGM・効果音を動画に合成する
+- sfx-auto {max?, minGapSec?, knowledge?}: 効果音を自動で置く（ナレッジで作った案件は、その効果音の決まりも当たる） / mix: 声・BGM・効果音を動画に合成する
 
 【書き出し】
 - still {cut?, frame?}: 1 コマだけ書き出す（テロップ込みの見た目確認。get_image の kind:"out" で見る）

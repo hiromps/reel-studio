@@ -26,7 +26,8 @@ import {runTrial} from '../core/trial';
 import {aiHooks} from '../core/ai-trial';
 import {runWinner} from '../core/winner';
 import {assembleScriptOrConfirm} from '../core/script';
-import {aiScriptDraft} from '../core/script-draft';
+import {aiScriptDraft, applyKnowledgeFixed} from '../core/script-draft';
+import {applyKnowledgeFinish, projectKnowledgeId} from '../core/knowledge-finish';
 import {aiMimic, analyzeReference, copyReferenceFrom, deleteLibraryEntry, fetchReferenceToInbox, findLibraryEntry, importReferenceFromInstagram, importReferenceVideo, nameLibraryEntries, readReference, registerReferenceToLibrary, reuseFromLibrary, setLibraryTitle} from '../core/reference';
 import {describeReference, isReferenceAnalyzed} from '../shared/reference';
 import {generatePersona} from '../core/persona-study';
@@ -456,6 +457,7 @@ export async function runJobBody(job: {type: JobType; slug: string; params: Reco
             pinned: p.pinned,
             addNotes: list(p.addNotes),
             removeNotes: list(p.removeNotes),
+            finish: p.finish,
           },
           {onLine, signal},
         );
@@ -542,9 +544,22 @@ export async function runJobBody(job: {type: JobType; slug: string; params: Reco
           max: typeof p.max === 'number' ? p.max : undefined,
           minGapSec: typeof p.minGapSec === 'number' ? p.minGapSec : undefined,
           exclude: Array.isArray(p.exclude) ? (p.exclude as SfxRole[]) : undefined,
+          knowledge: typeof p.knowledge === 'string' && p.knowledge ? p.knowledge : undefined,
           onLine,
         });
         return {placed: r.sfx.length, candidates: r.candidates, missing: r.missing, issues: r.issues};
+      }
+      // 構成ナレッジの固定値と仕上げの決まり（挨拶のカット・録音・効果音）を、いまある案件に当てる
+      case 'knowledge-apply': {
+        const id = typeof p.knowledge === 'string' && p.knowledge ? p.knowledge : projectKnowledgeId(dir);
+        if (!id) throw new Error('knowledge（構成ナレッジの id）を指定してください');
+        const knowledge = readKnowledge(id);
+        if (!knowledge) throw new Error('その構成ナレッジはありません: ' + id);
+        const applied = [...applyKnowledgeFixed(dir, knowledge), ...applyKnowledgeFinish(dir, knowledge)];
+        for (const l of applied) onLine(l);
+        let placed: number | undefined;
+        if (p.sfx !== false && knowledge.finish?.sfx.length) placed = (await autoPlaceSfx(dir, {knowledge: id, onLine})).sfx.length;
+        return {knowledge: id, applied, warnings: applied.filter((l) => l.startsWith('!')), ...(placed !== undefined ? {sfxPlaced: placed} : {})};
       }
       // 完成品を outputs/ へ。draft と音声なしは出さない（作業用なので案件フォルダに置いたまま）
       case 'deliver': {
