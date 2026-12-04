@@ -47,7 +47,7 @@ if (!specPath || !narrDir || !srcVideo || !dstVideo) {
   process.exit(1);
 }
 
-const TARGET_LUFS = -14;   // SNS標準
+const DEFAULT_LUFS = -14;   // SNS標準。narration.json の masterLufs で案件ごとに変えられる（shared/schema/narration.ts と同じ既定・範囲）
 const FINAL_LIMITER_DB = -1.0; // Step4適用後の最終ピーク上限（alimiterで物理的に保護）
 
 // speechnorm: ナレーション帯域全体の音量ムラを均す（ブロックごとの声量差を吸収する）
@@ -57,6 +57,7 @@ const SN_COMPRESSION = 2;    // 一部が飛び抜けて大きいブロックを
 const SN_RMS = 0.15;         // 体感音量の目安（RMSターゲット。ピークだけでなく音量そのものを揃える）
 
 const spec = JSON.parse(fs.readFileSync(specPath, 'utf8'));
+const TARGET_LUFS = typeof spec.masterLufs === 'number' && Number.isFinite(spec.masterLufs) ? Math.min(-9, Math.max(-18, spec.masterLufs)) : DEFAULT_LUFS;
 fs.mkdirSync(narrDir, {recursive: true});
 // narration.json で上書きできる（GUI の Render 画面のスライダー）。指定が無ければ従来値
 const AMBIENT_GAIN = typeof spec.ambientGain === 'number' ? spec.ambientGain : 0.22; // 元音声のダッキング量

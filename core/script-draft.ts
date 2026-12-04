@@ -227,9 +227,11 @@ export const applyKnowledgeFixed = (dir: string, knowledge: Knowledge): string[]
   const f = knowledge.fixed;
   const done: string[] = [];
   const narration = readNarration(dir);
-  if (narration && ((f.voiceId && narration.voice !== f.voiceId) || (f.speed && narration.speed !== f.speed))) {
-    writeNarration(dir, {...narration, ...(f.voiceId ? {voice: f.voiceId, ...(f.voiceTitle ? {voiceTitle: f.voiceTitle} : {})} : {}), ...(f.speed ? {speed: f.speed} : {})});
-    done.push(`声をナレッジの固定値に揃えました: ${f.voiceTitle ?? f.voiceId ?? narration.voiceTitle ?? '-'}（速さ ${f.speed ?? narration.speed ?? '-'}）`);
+  const loud = f.masterLufs !== undefined && !!narration && narration.masterLufs !== f.masterLufs;
+  if (loud) done.push(`仕上がりの音量をナレッジの固定値に揃えました: ${f.masterLufs} LUFS`);
+  if (narration && ((f.voiceId && narration.voice !== f.voiceId) || (f.speed && narration.speed !== f.speed) || loud)) {
+    writeNarration(dir, {...narration, ...(loud ? {masterLufs: f.masterLufs} : {}), ...(f.voiceId ? {voice: f.voiceId, ...(f.voiceTitle ? {voiceTitle: f.voiceTitle} : {})} : {}), ...(f.speed ? {speed: f.speed} : {})});
+    if ((f.voiceId && narration.voice !== f.voiceId) || (f.speed && narration.speed !== f.speed)) done.push(`声をナレッジの固定値に揃えました: ${f.voiceTitle ?? f.voiceId ?? narration.voiceTitle ?? '-'}（速さ ${f.speed ?? narration.speed ?? '-'}）`);
   }
   const theme = ThemeSchema.safeParse(f.theme);
   if (theme.success) {

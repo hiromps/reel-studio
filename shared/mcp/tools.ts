@@ -86,7 +86,7 @@ const JOB_GUIDE = `主なジョブ（type）と params。slug は案件名。AI 
 - knowledge-build {persona, id?, label?, account?, postCount?, posts?, pinned?, addNotes?, removeNotes?}: 書き出し済みの案件を数えて、並び順の型・定型の文言・固定する設定を JSON にまとめ直す（AI は使わない）。
   persona は人格の id（その人格の案件だけ集計。id を省くと persona が id になる）。account は投稿実績を取る Instagram アカウント（省略時は人格の repostAccount）。
   posts に Instagram の投稿一覧（キャプションと再生数・いいね数を持つ配列。他の MCP の get_user_posts / get_top_posts の結果そのままでよい）を渡すと、店名で動画に突き合わせて伸びた順に並べる。
-  pinned は手で固定する値 {targetSec, cutCount, cutSec, theme, telopOrientation（vertical / horizontal）, voiceId, voiceTitle, speed, ttsModel, videoStyleId, format}。addNotes / removeNotes は次の台本で必ず守らせるメモ。どれも作り直しても残る
+  pinned は手で固定する値 {targetSec, cutCount, cutSec, theme, telopOrientation（vertical / horizontal）, masterLufs（仕上がりの音量。既定 -14、-18〜-9）, voiceId, voiceTitle, speed, ttsModel, videoStyleId, format}。addNotes / removeNotes は次の台本で必ず守らせるメモ。どれも作り直しても残る
   finish は仕上げの決まり {inserts:[{label, atSec, cuts:[{original（素材の元ファイル名の一部）, inSec, outSec, telop}]}], voices:[{telop, libraryId（音声ライブラリの id）, offsetSec?}], sfx:[{role, trimSec?, gainDb?, file?} | {telop, file, trimSec?, gainDb?}]}。毎回入れる挨拶のカット・録音済みの声・効果音を書いておくと、台本の組み立てのあとに自動で入る（渡すと丸ごと置き換え）
 - knowledge-apply {knowledge?, sfx?}（slug 必須）: ナレッジの固定値と仕上げの決まりを、いまある案件に当て直す（決まったカットを入れる・録音をテロップの頭に置く・効果音を置き直す）。knowledge を省くと台本を作ったときのナレッジ。カットを手で直したあとに使う
 

@@ -133,6 +133,8 @@ export const KnowledgeFixedSchema = z.object({
   speed: z.number().positive().optional(),
   /** Fish Audio の音声モデル（設定の値。案件ごとには持っていない） */
   ttsModel: text(60).optional(),
+  /** 仕上がり全体の音量の目標（LUFS。既定 -14）。手で決める値で、集計はしない */
+  masterLufs: z.number().min(-18).max(-9).optional(),
   /** 合わせて使う動画の型（list_library の video-styles の id） */
   videoStyleId: text(40).optional(),
 });

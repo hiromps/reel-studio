@@ -84,6 +84,11 @@ export type Bgm = z.infer<typeof BgmSchema>;
  */
 export const NARRATION_GAIN_DB_DEFAULT = 8;
 
+/** 仕上がり全体の音量の目標（LUFS）の既定と範囲。scripts/mix-narration.cjs にも同じ値を直書きしている */
+export const MASTER_LUFS_DEFAULT = -14;
+export const MASTER_LUFS_MIN = -18;
+export const MASTER_LUFS_MAX = -9;
+
 export const NarrationSchema = z
   .object({
     voice: z.string(),
@@ -94,6 +99,8 @@ export const NarrationSchema = z
     videoSec: z.number().optional(),
     /** ナレーション帯域に足すゲイン（dB）。省略時は NARRATION_GAIN_DB_DEFAULT。上げると声が前に出る（混合後に -14 LUFS へ正規化される） */
     narrationGainDb: z.number().min(-12).max(12).optional(),
+    /** 仕上がり全体の音量の目標（LUFS）。省略時は MASTER_LUFS_DEFAULT。上げると全体が大きくなり、上限（-1 dBFS）を超える瞬間だけリミッターが抑える */
+    masterLufs: z.number().min(MASTER_LUFS_MIN).max(MASTER_LUFS_MAX).optional(),
     /** 元素材の環境音の音量（0〜1）。既定 0.22。下げるとナレーションが相対的に立つ */
     ambientGain: z.number().min(0).max(1).optional(),
     /** 効果音の全体音量（dB）。個々の gainDb に足される */
