@@ -115,6 +115,20 @@ const CloudSchema = z.object({
   enabled: z.boolean().default(true),
 });
 
+/**
+ * スマホから PC 版をそのまま開くための口（docs/remote.md）。`tailscale serve` の転送先として
+ * 決まったポートを 127.0.0.1 にだけ開き、Tailscale が付ける本人確認（ログイン名）が logins にあるときだけ通す。
+ * 既定は無効。変えたら Reel Studio を起動し直す。
+ */
+export const DEFAULT_REMOTE_PORT = 4311;
+const RemoteSchema = z.object({
+  enabled: z.boolean().default(false),
+  /** `tailscale serve` の転送先にするポート（本体のポートとは別） */
+  port: z.number().int().min(1024).max(65535).default(DEFAULT_REMOTE_PORT),
+  /** 入ってよい Tailscale のログイン名（例 you@github）。空なら口は開かない */
+  logins: z.array(z.string().min(3)).default([]),
+});
+
 /** Smartgram の MCP サーバー（Instagram の情報取得）の既定 URL */
 export const DEFAULT_INSTAGRAM_MCP_URL = 'https://app.smartgram.jp/api/mcp';
 
@@ -156,6 +170,8 @@ export const SettingsSchema = z.object({
   mosaic: MosaicSettingsSchema.default({}),
   /** クラウド（PWA）に繋ぐなら。既定は未設定＝ローカル専用 */
   cloud: CloudSchema.default({}),
+  /** スマホから Tailscale 経由で PC 版を開く口。既定は無効 */
+  remote: RemoteSchema.default({}),
   /** Instagram の情報取得（Smartgram MCP）。既定は未設定＝Web 検索だけで裏取り */
   instagram: InstagramSchema.default({}),
   /** 更新の知らせ方 */
@@ -201,6 +217,7 @@ export const SettingsPatchSchema = z
     telop: z.object({font: nullable()}).strict().optional(),
     mosaic: z.object({python: nullable()}).strict().optional(),
     cloud: z.object({url: nullable(), token: nullable(), enabled: z.boolean().optional()}).strict().optional(),
+    remote: z.object({enabled: z.boolean().optional(), port: z.number().int().min(1024).max(65535).optional(), logins: z.array(z.string().min(3)).optional()}).strict().optional(),
     instagram: z.object({mcpUrl: nullable(), mcpKey: nullable(), account: nullable()}).strict().optional(),
     update: z.object({notify: z.enum(UPDATE_NOTIFY).optional()}).strict().optional(),
     scriptSkill: ScriptSkillSchema.nullable().optional(),

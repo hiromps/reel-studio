@@ -49,6 +49,7 @@ import {loadPersonasFromDisk, personasProblem} from '../core/personas-store';
 import {listPersonas} from '../shared/personas';
 import {scriptSkillCatalog} from '../shared/script-skill';
 import {state} from './state';
+import {judgeAccess} from './access';
 import {loadEmotionTags} from '../core/emotion-tags';
 import {watchProject} from './watch';
 import {resolveProjectDir} from '../core/project';
@@ -90,9 +91,10 @@ const newestMtimeMs = (p: string): number => {
 
 const sourceMtimeMs = (): number => Math.max(...WATCHED_DIRS.map(newestMtimeMs), newestMtimeMs(path.resolve(here, '..', 'studio.config.ts')));
 
-// ローカル専用サーバーなので、外部サイトからの CSRF（勝手にファイルを書き換える・ダイアログを出す）を弾く。
-// Origin が付かないリクエスト（CLI・curl）はそのまま通す。
-const LOCAL_ORIGIN = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
+// 誰を通すかの判定は server/access.ts（いつもの口と、Tailscale 経由のスマホ用の口）。
+// スマホ用の口のポート。開かないときは null。待ち受けを始める前に入れる（始めた直後の 1 件目から判定に使うため）
+let remotePort: number | null = null;
+let remoteLogins: string[] = [];
 //
 // 外部の AI やスクリプトは API キー（Authorization: Bearer <キー>。core/mcp-key.ts）で入る。キーが合っていれば
 // 下の 2 つの確認は要らない（キーそのものが本人の証明）。ただし設定の変更など一部の口はキーでは通さない。
@@ -104,10 +106,8 @@ app.use((req, res, next) => {
     res.locals.viaApiKey = true;
     return next();
   }
-  const desktopToken = process.env.REEL_STUDIO_DESKTOP_TOKEN;
-  if (desktopToken && req.headers['x-reel-desktop-token'] !== desktopToken) return res.status(403).json({error: 'Reel Studioアプリからアクセスしてください'});
-  const origin = req.headers.origin;
-  if (origin && !LOCAL_ORIGIN.test(origin)) return res.status(403).json({error: `別オリジンからのリクエストは受け付けません: ${origin}`});
+  const access = judgeAccess({method: req.method, headers: req.headers, localPort: req.socket.localPort, remotePort, remoteLogins, desktopToken: process.env.REEL_STUDIO_DESKTOP_TOKEN});
+  if (!access.ok) return res.status(403).json({error: access.error});
   next();
 });
 
@@ -285,4 +285,21 @@ const listener = app.listen(port, host, () => {
     console.warn(`MCP の接続先を控えられませんでした: ${(e as Error).message}`);
   }
   process.send?.({type: 'reel-ready', port: boundPort});
+  openRemoteDoor(boundPort);
 });
+
+/**
+ * スマホ用の口（docs/remote.md）。`tailscale serve` の転送先として、決まったポートを 127.0.0.1 にだけ開く。
+ * 設定は起動時に 1 回読む（変えたら起動し直す）。開けなくても本体は動かし続ける。
+ */
+function openRemoteDoor(mainPort: number): void {
+  const remote = loadSettings().remote;
+  if (!remote.enabled) return;
+  if (!remote.logins.length) return console.warn('スマホ用の口: 許可する Tailscale のログイン名が未設定なので開きません（node scripts/set-remote.mjs）');
+  if (remote.port === mainPort) return console.warn(`スマホ用の口: ポート ${remote.port} は本体と同じなので開きません。別のポートにしてください`);
+  remoteLogins = [...remote.logins];
+  remotePort = remote.port;
+  app
+    .listen(remote.port, '127.0.0.1', () => console.log(`スマホ用の口: http://127.0.0.1:${remote.port}（tailscale serve の転送先。許可: ${remoteLogins.join(', ')}）`))
+    .on('error', (e) => console.warn(`スマホ用の口を開けませんでした（ポート ${remote.port}）: ${e.message}`));
+}

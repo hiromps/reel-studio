@@ -266,6 +266,7 @@ npm run worker
 - [CHANGELOG.md](CHANGELOG.md) — 版ごとの変更（更新したときはここを見る）
 - [docs/guide.md](docs/guide.md) — 画面と CLI の詳細、AI ジョブ、台本からの組み立て、トライアル、契約ファイル、設計とセキュリティ
 - [docs/cloud.md](docs/cloud.md) — クラウドモード（Vercel + PWA + 自宅 PC ワーカー）の構成と運用
+- [docs/remote.md](docs/remote.md) — スマホから Tailscale 経由で PC 版をそのまま開く（同期なしで映像つきの編集）
 - [docs/mcp.md](docs/mcp.md) — MCP と外部 API（Claude Code などの AI や自作スクリプトから Reel Studio を操作する）
 - [docs/supabase-migration.md](docs/supabase-migration.md) — クラウドモードの DB を Neon から Supabase に移す手順
 - [engine/README.md](engine/README.md) — Remotion エンジン（案件に複製されるテンプレート）

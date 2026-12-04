@@ -91,6 +91,7 @@ export const mergeSettings = (cur: Settings, patch: SettingsPatch): Settings => 
     telop: {...cur.telop},
     mosaic: {...cur.mosaic},
     cloud: {...cur.cloud},
+    remote: {...cur.remote, logins: [...cur.remote.logins]},
     instagram: {...cur.instagram},
     update: {...cur.update},
     scriptSkill: cur.scriptSkill,
@@ -130,6 +131,12 @@ export const mergeSettings = (cur: Settings, patch: SettingsPatch): Settings => 
     setOrClear(cloud, 'url', patch.cloud.url);
     setOrClear(cloud, 'token', patch.cloud.token);
     if (patch.cloud.enabled !== undefined) cloud.enabled = patch.cloud.enabled;
+  }
+  if (patch.remote) {
+    const remote = next.remote as Record<string, unknown>;
+    if (patch.remote.enabled !== undefined) remote.enabled = patch.remote.enabled;
+    if (patch.remote.port !== undefined) remote.port = patch.remote.port;
+    if (patch.remote.logins) remote.logins = [...new Set(patch.remote.logins.map((l) => l.trim()).filter(Boolean))];
   }
   if (patch.instagram) {
     const ig = next.instagram as Record<string, unknown>;

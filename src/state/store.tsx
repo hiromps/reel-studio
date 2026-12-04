@@ -144,10 +144,14 @@ export const StudioProvider: React.FC<{children: React.ReactNode}> = ({children}
   const [personas, setPersonasState] = useState<Persona[]>(() => listPersonas());
   const [personasLoaded, setPersonasLoaded] = useState(false);
   const [light, setLightState] = useState<boolean>(() => {
+    // この PC 以外（スマホから Tailscale 経由など）で開いたときは、選んでいなければ軽量プレビューから始める。
+    // 原本（4K）を回線越しに流すと再生が止まるため
+    const away = !/^(localhost|127\.0\.0\.1|\[::1\])$/.test(window.location.hostname);
     try {
-      return sessionStorage.getItem('reel-studio.light') === '1';
+      const saved = sessionStorage.getItem('reel-studio.light');
+      return saved === null ? away : saved === '1';
     } catch {
-      return false;
+      return away;
     }
   });
   const [pulling, setPulling] = useState(false);

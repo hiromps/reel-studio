@@ -43,6 +43,7 @@ Vercel の Functions では ffmpeg による 4K 素材の変換も Remotion（Ch
   次に起動したとき順に実行されます（画面上部に「PC オフライン」と出ます）。
   PC を触らない日もスマホから使いたいなら、下の「Windows で常駐させる」で自動起動にしてください
 - 動画・音声の再生はPC版で行います。VercelはPCのディスクへアクセスできません
+  （スマホで映像を見ながら編集したいときは、Tailscale 経由で PC 版をそのまま開けます → [remote.md](remote.md)）
 
 ## 何がどこにあるか
 
@@ -286,7 +287,7 @@ schtasks /Create /TN "Reel Studio Worker" /SC ONLOGON /RL LIMITED /F /TR "cmd /c
 |---|---|
 | ジョブが `queued` のまま | PC で Reel Studio（またはワーカー）が動いているか（画面上部の「PC オフライン」） |
 | PC で Reel Studio を起動したのに「PC オフライン」のまま | 起動したコンソールに出ているワーカーの行を見る。`クラウド接続が未設定` なら Settings の「クラウド接続」、`401` ならトークンの食い違い |
-| クラウド画面で動画が再生されない | ローカル保存モードのため PC の Reel Studio で開く |
+| クラウド画面で動画が再生されない | ローカル保存モードのため PC の Reel Studio で開く。スマホからは [Tailscale 経由](remote.md)で PC 版を開く |
 | 「PC のワーカーがまだ繋がっていません」 | PC 側のコンソール（ランチャーの窓、または `npm run worker`）のログ。`WORKER_TOKEN` の食い違いなら 401 が出る |
 | ジョブが「ワーカーとの通信が途切れました」で失敗 | PC がスリープした。押し直せば再実行される |
 | デプロイした関数が 500 | `npx vercel logs <url>`。`api/_app.cjs` が生成されているか（`npm run build`） |
