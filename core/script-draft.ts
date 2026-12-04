@@ -170,7 +170,7 @@ export async function aiScriptDraft(dir: string, opt: ScriptDraftOptions): Promi
     useSkill ? '- cutCount / cutSec: 台本スキルのテンポと各区間の役割に合わせる。素材に合うカット尺にする' : brief.videoStyle ? '- cutCount / cutSec: 選んだ動画の型のカット尺と強弱、各区間の役割に合わせる。元のカット順と尺も判断材料にする' : '- cutCount / cutSec: 区間の長さ ÷ 0.75 くらいのカット数、1 カット 0.7〜0.8 秒',
     useSkill ? `- telop: 台本スキルの表現方針に合わせる。1 テロップは ${spec.telop.maxChars} 文字程度を目安に短く区切り、必要な価格・条件は確認済みの事実だけを書く` : `- telop: ${spec.telop.maxChars} 文字以内・文末に句点なし・半角括弧と絵文字なし・金額なし・保存やいいねを促さない。三点リーダーは全角 3 文字の「・・・」で書く（「…」は使わない）`,
     '- badge: エリア名など。無ければ空',
-    useSkill ? '- orientation: 台本スキルの字幕方針に合わせ vertical または horizontal を選ぶ。指定が無ければ映像の読みやすさで決める' : '- orientation: 基本は vertical。人物の顔や看板に重なるときだけ horizontal',
+    knowledge?.fixed.telopOrientation ? `- orientation: 全区間 ${knowledge.fixed.telopOrientation}（構成ナレッジの固定値。${knowledge.fixed.telopOrientation === 'vertical' ? '縦書き' : '横書き'}以外にしない）` : useSkill ? '- orientation: 台本スキルの字幕方針に合わせ vertical または horizontal を選ぶ。指定が無ければ映像の読みやすさで決める' : '- orientation: 基本は vertical。人物の顔や看板に重なるときだけ horizontal',
     useSkill ? '- narration: 台本スキルと今回の依頼の声・文体の方針を優先する。声なしなら空。読み上げる文は区間の長さ × 話速 の文字数に収め、改行なし・固有名詞と数字の単位はひらがなに開く' : '- narration: 選んだ動画の型の言葉選びを優先し、無ければ人格の文体で 1〜2 文（改行なし・固有名詞と数字の単位はひらがなに開く）。区間の長さ × 話速 の文字数に収める。声を入れない区間は空',
     useSkill ? '- 締めの区間は台本スキルの方針と今回の企画に合わせる' : brief.videoStyle ? '- 締めの区間の telop は選んだ動画の型の締め方を優先する' : `- 締めの区間の telop は ${persona.cta.join('／')} 系で言い切る`,
     '- why: その区間の狙いを 1 行',
@@ -237,6 +237,21 @@ export const applyKnowledgeFixed = (dir: string, knowledge: Knowledge): string[]
     if (cuts.theme !== theme.data) {
       writeCuts(dir, {...cuts, theme: theme.data}, {preserveOrder: true});
       done.push(`テーマをナレッジの固定値に揃えました: ${theme.data}`);
+    }
+  }
+  const want = f.telopOrientation;
+  if (want) {
+    const cuts = readCuts(dir);
+    const off = cuts.cuts.filter((c) => c.main && (c.main.orientation ?? 'vertical') !== want).length;
+    if (off) {
+      // 縦書きは既定なので指定を消す（手本の案件と同じ形にする）
+      const next = cuts.cuts.map((c) => {
+        if (!c.main) return c;
+        const {orientation: _o, ...main} = c.main;
+        return {...c, main: want === 'horizontal' ? {...main, orientation: want} : main};
+      });
+      writeCuts(dir, {...cuts, cuts: next}, {preserveOrder: true});
+      done.push(`テロップの向きをナレッジの固定値に揃えました: ${want === 'vertical' ? '縦書き' : '横書き'}（${off} カット）`);
     }
   }
   return done;

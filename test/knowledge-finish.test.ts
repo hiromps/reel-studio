@@ -64,6 +64,22 @@ describe('決まったカット（挨拶）', () => {
     expect(again.log).toEqual([]);
   });
 
+  it('台本が挨拶の言い回しを変えていても同じカットとして扱い、二重に入れない（テロップは決まりの文言に戻す）', () => {
+    const data = cutsOf(['フック', 'フック', 'フック', 'フック', 'どうも、おいしーを届ける', 'おっしー！', '料理', '締め']);
+    const r = applyFinishCuts(data, finish, findClip);
+    expect(r.cuts.cuts).toHaveLength(8);
+    expect(r.cuts.cuts.map((c) => (c.main as {text: string}).text)).toEqual(['フック', 'フック', 'フック', 'フック', 'どうも、おいしーを届ける', 'おっしーです！', '料理', '締め']);
+    expect(r.cuts.cuts[5]).toMatchObject({id: 'c06', src: 'uploads/71_side.mov', inSec: 1.7, outSec: 2.5});
+    expect(applyFinishCuts(r.cuts, finish, findClip).changed).toBe(false);
+  });
+
+  it('決まりの素材をすでに当ててあるカットは、テロップが違っても同じカットとして扱う', () => {
+    const data = cutsOf(['フック', 'フック', 'フック', 'フック', 'どうも、おいしーを届ける', 'ジャンプ', '料理', '締め'], ['', '', '', '', '', 'uploads/71_side.mov']);
+    const r = applyFinishCuts(data, finish, findClip);
+    expect(r.cuts.cuts).toHaveLength(8);
+    expect(r.cuts.cuts[5]).toMatchObject({src: 'uploads/71_side.mov', inSec: 1.7, outSec: 2.5, main: {text: 'おっしーです！'}});
+  });
+
   it('外せる所が 2 カットの組しか無ければそこから外す（フックと締めは崩さない）', () => {
     const data = cutsOf(['フック', 'フック', 'フック', 'フック', '場所', '場所', '料理', '料理', '締め', '締め']);
     const r = applyFinishCuts({...data, cuts: data.cuts.map((c, i) => (i < 4 ? {...c, main: {text: `フック${Math.floor(i / 2)}`}} : c))} as ReelData, finish, findClip);

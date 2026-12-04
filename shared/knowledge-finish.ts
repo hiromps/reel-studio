@@ -109,22 +109,43 @@ export const applyFinishCuts = (data: ReelData, finish: KnowledgeFinish, findCli
       log.push(`! ${ins.label}: 素材が決まりの切り出し位置（〜${short.def.outSec} 秒）より短いので入れていません（${short.def.original}）`);
       continue;
     }
-    const at = found.map((f) => cuts.findIndex((c) => finishKey(telopOf(c)) === finishKey(f.def.telop)));
+    // 同じテロップのカットを探す。無ければ、台本 AI が言い回しを変えたもの（「おっしー！」と「おっしーです！」）や、
+    // 決まりの素材をすでに当ててあるカットを同じものとして扱う（別物とみなすと挨拶が二重に入る）
+    const taken = new Set<number>();
+    const at: number[] = found.map((f) => {
+      const key = finishKey(f.def.telop);
+      const i = cuts.findIndex((c, idx) => !taken.has(idx) && finishKey(telopOf(c)) === key);
+      if (i >= 0) taken.add(i);
+      return i;
+    });
+    found.forEach((f, n) => {
+      if (at[n] >= 0) return;
+      const key = finishKey(f.def.telop);
+      const i = cuts.findIndex((c, idx) => {
+        if (taken.has(idx)) return false;
+        if (c.src === f.clip!.src) return true;
+        const k = finishKey(telopOf(c));
+        return k.length >= 3 && key.length >= 3 && (k.includes(key) || key.includes(k));
+      });
+      if (i >= 0) taken.add(i);
+      at[n] = i;
+    });
     if (at.every((i) => i >= 0)) {
-      // すでにある: 素材と切り出し位置だけ揃える
+      // すでにある: 素材・切り出し位置・テロップの文言を決まりに揃える
       let fixed = 0;
       found.forEach((f, n) => {
         const c = cuts[at[n]];
-        if (c.src !== f.clip!.src || c.inSec !== f.def.inSec || c.outSec !== f.def.outSec) {
+        const reworded = !!f.def.telop && telopOf(c) !== f.def.telop;
+        if (c.src !== f.clip!.src || c.inSec !== f.def.inSec || c.outSec !== f.def.outSec || reworded) {
           const {playbackRate: _rate, ...rest} = c as Cut & {playbackRate?: number};
-          cuts[at[n]] = {...rest, src: f.clip!.src, inSec: f.def.inSec, outSec: f.def.outSec} as Cut;
+          cuts[at[n]] = {...rest, src: f.clip!.src, inSec: f.def.inSec, outSec: f.def.outSec, ...(reworded ? {main: {...(rest.main ?? {}), text: f.def.telop}} : {})} as Cut;
           if (slots) slots = slots.map((s) => (s.cutId === c.id ? {...s, clipId: clipId(f.clip!.src) || s.clipId} : s));
           fixed++;
         }
       });
       if (fixed) {
         changed = true;
-        log.push(`${ins.label}: ${fixed} カットの素材と切り出し位置を決まりに揃えました`);
+        log.push(`${ins.label}: ${fixed} カットの素材・切り出し位置・テロップを決まりに揃えました`);
       }
       continue;
     }

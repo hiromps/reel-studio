@@ -101,6 +101,8 @@ export const KnowledgeVideoSchema = z.object({
   persona: text(80),
   format: text(40).optional(),
   theme: text(40).optional(),
+  /** テロップの向き（カットの多数決） */
+  telopOrientation: z.enum(['vertical', 'horizontal']).optional(),
   totalSec: z.number().positive(),
   cutCount: z.number().int().positive(),
   avgCutSec: z.number().positive(),
@@ -121,6 +123,8 @@ export type KnowledgeVideo = z.infer<typeof KnowledgeVideoSchema>;
 export const KnowledgeFixedSchema = z.object({
   format: text(40).optional(),
   theme: text(40).optional(),
+  /** テロップの向き。決めてあると台本 AI に全区間この向きで書かせ、組み立て後にも全カットを揃える */
+  telopOrientation: z.enum(['vertical', 'horizontal']).optional(),
   targetSec: z.number().positive().optional(),
   cutCount: z.number().int().positive().optional(),
   cutSec: z.number().positive().optional(),
@@ -209,6 +213,13 @@ export const knowledgeSummary = (k: Knowledge): KnowledgeSummary => ({
 // ───────────────────────── 1 本の動画を要約する ─────────────────────────
 
 const round = (n: number, d = 2) => Math.round(n * 10 ** d) / 10 ** d;
+
+/** テロップのあるカットの向きの多数決（テロップが無ければ undefined） */
+const telopOrientationOf = (cuts: {main?: {text?: string; orientation?: string}}[]): 'vertical' | 'horizontal' | undefined => {
+  const withTelop = cuts.filter((c) => c.main?.text);
+  if (!withTelop.length) return undefined;
+  return withTelop.filter((c) => c.main?.orientation === 'horizontal').length * 2 > withTelop.length ? 'horizontal' : 'vertical';
+};
 const uniqRun = (list: string[]): string[] => list.filter((t, i) => t && t !== list[i - 1]);
 
 export type VideoSource = {
@@ -296,6 +307,7 @@ export const summarizeVideo = (src: VideoSource): KnowledgeVideo | null => {
     persona: src.persona,
     ...(src.format ? {format: src.format} : {}),
     ...(src.cuts.theme ? {theme: src.cuts.theme} : {}),
+    ...(telopOrientationOf(src.cuts.cuts) ? {telopOrientation: telopOrientationOf(src.cuts.cuts)} : {}),
     totalSec: round(at, 1),
     cutCount,
     avgCutSec: round(at / cutCount),
@@ -522,6 +534,7 @@ export const buildKnowledge = (input: BuildKnowledgeInput): Knowledge => {
   const computed: KnowledgeFixed = {
     format: mode(videos.map((v) => v.format)),
     theme: mode(videos.map((v) => v.theme)),
+    telopOrientation: mode(videos.map((v) => v.telopOrientation)),
     targetSec: videos.length ? Math.round(median(leaders.map((v) => v.totalSec))) : undefined,
     cutCount: videos.length ? Math.round(median(leaders.map((v) => v.cutCount))) : undefined,
     cutSec: videos.length ? round(median(leaders.map((v) => v.avgCutSec))) : undefined,
@@ -598,6 +611,7 @@ export const knowledgePrompt = (k?: Knowledge | null): string => {
     f.cutCount ? `${f.cutCount} カット` : '',
     f.cutSec ? `1 カット約 ${f.cutSec} 秒` : '',
     f.theme ? `テーマ ${f.theme}` : '',
+    f.telopOrientation ? `テロップは全区間 ${f.telopOrientation === 'vertical' ? '縦書き（orientation: vertical）' : '横書き（orientation: horizontal）'}` : '',
     f.voiceTitle || f.voiceId ? `声 ${f.voiceTitle ?? f.voiceId}${f.speed ? `（速さ ${f.speed}）` : ''}` : '',
     f.ttsModel ? `音声モデル ${f.ttsModel}` : '',
   ].filter(Boolean);
