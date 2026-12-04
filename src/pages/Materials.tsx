@@ -11,6 +11,7 @@ import {TriageMode} from '../components/TriageMode';
 import {MosaicCard, MosaicClipSection, mediaVersion, useMosaicForm} from '../components/MosaicPanel';
 import {UploadMaterials} from '../components/UploadMaterials';
 import {PreviewReady} from '../components/PreviewReady';
+import {OpenOnPc} from '../components/OpenOnPc';
 import {ClipEditor} from '../components/ClipEditor';
 import {bulkQuickTrim} from '../components/bulkTrim';
 import {useUndo} from '../hooks/useUndo';
@@ -475,6 +476,7 @@ export const MaterialsPage: React.FC<{onTab: (t: 'projects' | 'brief' | 'timelin
               クリックすると右側で編集できます（← → で前後のクリップ）。寄り・位置・使える区間は選別モードと同じように直せます。★＝つかみに使いたい画、NG＝使わない画。直したら <b>catalog.json を保存</b>（Ctrl+S）。取り消しは Ctrl+Z。並べるのは Timeline 画面の素材ビンから。
             </p>
             {/* クラウドでは軽量プレビューが無いと映像が再生できない（選別モード・クリップ確認の両方） */}
+            <OpenOnPc />
             <PreviewReady />
             <div
               className="clip-grid"

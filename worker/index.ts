@@ -40,6 +40,7 @@ import {listVideoStyles} from '../core/video-style';
 import {listKnowledge} from '../core/knowledge';
 import type {CloudJob} from '../cloud/store';
 import type {WorkerStatus} from '../cloud/worker-status';
+import {remoteUrlOf} from '../shared/remote';
 import {CloudClient, CloudError, cloudConfig} from './client';
 import {ensurePreviewProxies, runCatalogImport, runCreateProject, runFontJob, runIngest, runModalImport} from './cloud-jobs';
 import {acquireWorkerLock, releaseWorkerLock, touchWorkerLock} from './lock';
@@ -103,6 +104,7 @@ const status = async (running: {slug: string; type: string}[]): Promise<Omit<Wor
   uploadsFolders: uploadsFolders(),
   mosaic: await mosaicStatus().catch(() => null),
   running,
+  remoteUrl: remoteUrlOf(loadSettings().remote),
 });
 
 // ───────────────────────── 画面で変えた設定を PC に反映する ─────────────────────────

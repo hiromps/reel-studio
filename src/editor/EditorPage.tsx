@@ -35,6 +35,7 @@ import type {Narration} from '@shared/schema';
 import {GROUP_COLORS} from './labels';
 import {newCutId} from '../components/track';
 import {PreviewReady} from '../components/PreviewReady';
+import {OpenOnPc} from '../components/OpenOnPc';
 import {sameSelection, type Selection} from './selection';
 import {readEditorClipboard, writeEditorClipboard} from './clipboard';
 import {NarrationLibrary} from './NarrationLibrary';
@@ -614,6 +615,7 @@ export const EditorPage: React.FC<{onTab: (t: 'projects' | 'brief' | 'materials'
 
   return (
     <div className="editor" ref={rootRef} style={{height, '--timeline-h': `${timelineHeight}px`, '--mobile-preview-h': `${previewMobile}dvh`, '--mobile-sheet-h': `${sheetHeight}dvh`} as React.CSSProperties}>
+      <OpenOnPc />
       <PreviewReady />
       <div className="ed-toolbar" data-tour="ed-toolbar">
         <button className="primary" onClick={() => void saveAll()} disabled={!dirtyCuts && !dirtyNarr && !s.files.catalog.dirty} title="変更を保存（Ctrl+S）" data-tour="save">

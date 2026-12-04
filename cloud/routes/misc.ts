@@ -27,6 +27,7 @@ import {fishEnv, listVoices, probeFishKey, synthPreview} from '../fish';
 import {countSubscriptions, publicKey, pushAvailable, removeSubscription, saveSubscription, sendToAll} from '../push';
 import {addJob, findAsset, kvGet, kvSet, listJobs, listProjects, putAsset, replacePersonas} from '../store';
 import {WORKER_ONLINE_MS, type WorkerStatus} from '../worker-status';
+import {safeRemoteUrl} from '../../shared/remote';
 import {defaultEmotionTags, EmotionTagsSchema} from '../../shared/emotion-tags';
 
 export const miscRouter = Router();
@@ -141,7 +142,7 @@ miscRouter.get('/config', async (_req, res) => {
     mode: 'cloud' as const,
     renderDevice: online ? w?.renderDevice ?? null : null,
     localRenderProjects: online ? w?.localRenderProjects ?? [] : [],
-    worker: {online, lastSeen: w?.lastSeen ?? null, node: w?.node ?? null, ffmpeg: w?.ffmpeg ?? null, ffprobe: w?.ffprobe ?? null, host: w?.host ?? null},
+    worker: {online, lastSeen: w?.lastSeen ?? null, node: w?.node ?? null, ffmpeg: w?.ffmpeg ?? null, ffprobe: w?.ffprobe ?? null, host: w?.host ?? null, remoteUrl: safeRemoteUrl(w?.remoteUrl)},
   });
 });
 

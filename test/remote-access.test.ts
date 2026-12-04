@@ -5,6 +5,7 @@ import path from 'node:path';
 import {judgeAccess, type AccessInput} from '../server/access';
 import {loadSettings, mergeSettings, resetSettings, saveSettings} from '../core/settings';
 import {SettingsPatchSchema} from '../shared/schema/settings';
+import {openOnPcHref, remoteUrlOf, safeRemoteUrl} from '../shared/remote';
 
 const MAIN = 4310;
 const REMOTE = 4311;
@@ -103,5 +104,44 @@ describe('settings: スマホ用の口', () => {
 
   it('特権ポートは受け付けない', () => {
     expect(SettingsPatchSchema.safeParse({remote: {port: 80}}).success).toBe(false);
+  });
+});
+
+describe('スマホから PC 版を開く URL の受け渡し', () => {
+  it('https の URL だけ通し、オリジンに丸める', () => {
+    expect(safeRemoteUrl('https://my-pc.tail0000.ts.net:8443/some/path?x=1')).toBe('https://my-pc.tail0000.ts.net:8443/');
+    expect(safeRemoteUrl('http://my-pc.tail0000.ts.net/')).toBeNull();
+    expect(safeRemoteUrl('javascript:alert(1)')).toBeNull();
+    expect(safeRemoteUrl('https://user:pw@my-pc.tail0000.ts.net/')).toBeNull();
+    expect(safeRemoteUrl(undefined)).toBeNull();
+    expect(safeRemoteUrl(42)).toBeNull();
+  });
+
+  it('口が無効・ログイン名なし・URL 未設定のときは案内しない', () => {
+    const url = 'https://my-pc.tail0000.ts.net:8443/';
+    expect(remoteUrlOf({enabled: true, logins: ['me@github'], url})).toBe(url);
+    expect(remoteUrlOf({enabled: false, logins: ['me@github'], url})).toBeNull();
+    expect(remoteUrlOf({enabled: true, logins: [], url})).toBeNull();
+    expect(remoteUrlOf({enabled: true, logins: ['me@github']})).toBeNull();
+  });
+
+  it('同じ案件を ?p= で開く', () => {
+    expect(openOnPcHref('https://my-pc.tail0000.ts.net:8443/', '梅田 reel')).toBe('https://my-pc.tail0000.ts.net:8443/?p=%E6%A2%85%E7%94%B0+reel');
+    expect(openOnPcHref('https://my-pc.tail0000.ts.net/', null)).toBe('https://my-pc.tail0000.ts.net/');
+  });
+
+  it('設定の url は保存でき、空で消せる', () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'reel-remote-url-'));
+    process.env.REEL_STUDIO_HOME = home;
+    resetSettings();
+    try {
+      saveSettings(mergeSettings(loadSettings(), {remote: {url: 'https://my-pc.tail0000.ts.net:8443/'}}));
+      expect(loadSettings().remote.url).toBe('https://my-pc.tail0000.ts.net:8443/');
+      saveSettings(mergeSettings(loadSettings(), {remote: {url: null}}));
+      expect(loadSettings().remote.url).toBeUndefined();
+    } finally {
+      resetSettings();
+      fs.rmSync(home, {recursive: true, force: true});
+    }
   });
 });

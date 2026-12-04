@@ -137,6 +137,7 @@ export const mergeSettings = (cur: Settings, patch: SettingsPatch): Settings => 
     if (patch.remote.enabled !== undefined) remote.enabled = patch.remote.enabled;
     if (patch.remote.port !== undefined) remote.port = patch.remote.port;
     if (patch.remote.logins) remote.logins = [...new Set(patch.remote.logins.map((l) => l.trim()).filter(Boolean))];
+    setOrClear(remote, 'url', patch.remote.url);
   }
   if (patch.instagram) {
     const ig = next.instagram as Record<string, unknown>;

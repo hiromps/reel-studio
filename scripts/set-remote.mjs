@@ -63,6 +63,8 @@ else {
   if (!logins.length) fail('Tailscale のログイン名を調べられませんでした。`node scripts/set-remote.mjs you@github` のように指定してください（`tailscale status` で確認できます）');
   remote.logins = [...new Set(logins.map((l) => l.trim()).filter(Boolean))];
   remote.enabled = true;
+  // クラウド版の「映像つきで開く」の行き先。この PC の Tailscale 名が分かるときだけ入れる
+  if (ts?.name) remote.url = `https://${ts.name}${https === 443 ? '' : `:${https}`}/`;
 }
 if (port !== undefined) remote.port = port;
 s.remote = remote;
@@ -76,6 +78,7 @@ console.log(`保存しました: ${file}`);
 console.log(`  enabled ${remote.enabled}`);
 console.log(`  port    ${remote.port}`);
 console.log(`  logins  ${remote.logins.join(', ') || '(なし)'}`);
+console.log(`  url     ${remote.url ?? '(未設定。クラウド版に「映像つきで開く」は出ません)'}`);
 if (off) {
   console.log('次: Reel Studio を起動し直す。Tailscale 側の転送も止めるなら:');
   console.log(`  tailscale serve --https=${https} off`);
@@ -84,5 +87,5 @@ if (off) {
   console.log('  1. Reel Studio を起動し直す（起動時のログに「スマホ用の口」と出ます）');
   console.log('  2. Tailscale に転送を頼む（1 回だけ。PC を再起動しても残ります）');
   console.log(`       tailscale serve --bg --https=${https} http://127.0.0.1:${remote.port}`);
-  console.log(`  3. スマホ（同じ Tailscale に入っている端末）で開く: https://${ts?.name ?? '<この PC の Tailscale 名>'}${https === 443 ? '' : `:${https}`}/`);
+  console.log(`  3. スマホ（同じ Tailscale に入っている端末）で開く: ${remote.url ?? `https://<この PC の Tailscale 名>${https === 443 ? '' : `:${https}`}/`}`);
 }

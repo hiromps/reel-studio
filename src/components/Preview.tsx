@@ -3,6 +3,7 @@ import React, {forwardRef, memo, useEffect, useImperativeHandle, useMemo, useRef
 import {Player, type PlayerRef} from '@remotion/player';
 import type {ReelData} from '@shared/schema';
 import {calcTotalFrames} from '@shared/timeline';
+import {usePrefetchedClips} from '../hooks/usePrefetchedClips';
 
 export type PreviewHandle = {
   seekTo: (frame: number) => void;
@@ -101,6 +102,9 @@ export const Preview = memo(forwardRef<PreviewHandle, Props>(({cuts, mediaBase, 
   }, [Comp, mediaBase]);
 
   const duration = useMemo(() => Math.max(1, calcTotalFrames(cuts)), [cuts]);
+  // 回線越しで開いているときは、カットの軽量動画を先に読み込む（しないと数カット目から黒くなる）
+  const clipSrcs = useMemo(() => cuts.cuts.map((c) => c.src), [cuts]);
+  const prefetching = usePrefetchedClips(clipSrcs, mediaBase);
   useEffect(() => {
     const p = player.current;
     if (p && p.getCurrentFrame() >= duration) p.seekTo(Math.max(0, duration - 1));
@@ -111,6 +115,7 @@ export const Preview = memo(forwardRef<PreviewHandle, Props>(({cuts, mediaBase, 
   if (!mediaBase) return <div className="preview-loading" style={{width, height: h}}>案件が開かれていません</div>;
   if (!Comp) return <div className="preview-loading" style={{width, height: h}}>エンジンとフォントを読込中…</div>;
   return (
+    <>
     <Player
       ref={player}
       component={Comp}
@@ -127,6 +132,12 @@ export const Preview = memo(forwardRef<PreviewHandle, Props>(({cuts, mediaBase, 
       acknowledgeRemotionLicense
       errorFallback={({error}) => <div className="preview-err">再生エラー: {error.message}（HEVC 素材ならプロキシ生成を）</div>}
     />
+    {prefetching && prefetching.done < prefetching.total && (
+      <div className="preview-prefetch" role="status">
+        映像を読み込み中 {prefetching.done}/{prefetching.total}
+      </div>
+    )}
+    </>
   );
 }));
 Preview.displayName = 'Preview';

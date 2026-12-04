@@ -71,7 +71,7 @@ type Store = {
     renderDevice?: import('@shared/render-device').RenderDevice | null;
     localRenderProjects?: import('@shared/render-device').LocalRenderProject[];
     /** クラウド版のみ。PC のワーカーが繋がっているか */
-    worker?: {online: boolean; lastSeen: string | null; node: string | null; ffmpeg: string | null; ffprobe: string | null; host: string | null};
+    worker?: {online: boolean; lastSeen: string | null; node: string | null; ffmpeg: string | null; ffprobe: string | null; host: string | null; remoteUrl?: string | null};
   } | null;
   /** クラウド版か（ローカル専用の UI を隠すのに使う） */
   isCloud: boolean;

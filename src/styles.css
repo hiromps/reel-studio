@@ -5009,3 +5009,18 @@ a.btn-like:hover {
 .narr-wave-cut { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--accent); pointer-events: none; }
 .narr-wave-cut.head { left: var(--head); }
 .narr-wave-cut.end { left: var(--end); }
+
+/* 回線越しで開いたときの、プレビュー用動画の先読みの進み具合（プレビューの左上に重ねる） */
+.preview-prefetch {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.62);
+  color: #fff;
+  font-size: 12px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}

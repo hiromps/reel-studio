@@ -127,6 +127,8 @@ const RemoteSchema = z.object({
   port: z.number().int().min(1024).max(65535).default(DEFAULT_REMOTE_PORT),
   /** 入ってよい Tailscale のログイン名（例 you@github）。空なら口は開かない */
   logins: z.array(z.string().min(3)).default([]),
+  /** スマホから開く URL（例 https://my-pc.tailxxxx.ts.net:8443/）。クラウド版の「映像つきで開く」がここへ移動する */
+  url: z.string().url().optional(),
 });
 
 /** Smartgram の MCP サーバー（Instagram の情報取得）の既定 URL */
@@ -217,7 +219,7 @@ export const SettingsPatchSchema = z
     telop: z.object({font: nullable()}).strict().optional(),
     mosaic: z.object({python: nullable()}).strict().optional(),
     cloud: z.object({url: nullable(), token: nullable(), enabled: z.boolean().optional()}).strict().optional(),
-    remote: z.object({enabled: z.boolean().optional(), port: z.number().int().min(1024).max(65535).optional(), logins: z.array(z.string().min(3)).optional()}).strict().optional(),
+    remote: z.object({enabled: z.boolean().optional(), port: z.number().int().min(1024).max(65535).optional(), logins: z.array(z.string().min(3)).optional(), url: nullable()}).strict().optional(),
     instagram: z.object({mcpUrl: nullable(), mcpKey: nullable(), account: nullable()}).strict().optional(),
     update: z.object({notify: z.enum(UPDATE_NOTIFY).optional()}).strict().optional(),
     scriptSkill: ScriptSkillSchema.nullable().optional(),

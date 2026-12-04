@@ -40,6 +40,7 @@ import {
   writeDoc,
 } from '../store';
 import type {WorkerStatus} from '../worker-status';
+import {safeRemoteUrl} from '../../shared/remote';
 
 import {VideoStyleEntrySchema} from '../../shared/video-style';
 import {KnowledgeSchema} from '../../shared/knowledge';
@@ -95,6 +96,7 @@ workerRouter.post('/hello', async (req, res) => {
     uploadsFolders: b.uploadsFolders ?? [],
     mosaic: b.mosaic ?? null,
     running: b.running ?? [],
+    remoteUrl: safeRemoteUrl(b.remoteUrl),
   };
   await kvSet('worker', status);
   const [patch, personasRev, sfx] = await Promise.all([

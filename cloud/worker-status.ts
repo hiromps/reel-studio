@@ -24,4 +24,6 @@ export type WorkerStatus = {
   mosaic: MosaicStatus | null;
   /** いま PC で走っているジョブ（画面の表示ではなく、取りこぼし検知の参考） */
   running: {slug: string; type: string}[];
+  /** スマホから PC 版を開く URL（Tailscale。docs/remote.md）。口が無効・未設定なら null */
+  remoteUrl?: string | null;
 };
