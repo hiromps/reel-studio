@@ -32,12 +32,18 @@ export const parsePlaceholder = (text: string): {group: string; intent: string} 
 export const hasTrailingPeriod = (text: string): boolean => /[。．.]\s*$/.test(text);
 
 const EMOJI_RE = /\p{Extended_Pictographic}/u;
+/**
+ * 絵文字の範囲に入るが、文字として使う記号。「⁉」「‼」は「！？」「！！」を 1 文字で書くための約物で、
+ * テロップではこちらを使う（ユーザーの規則。全角記号を 2 つ並べるより読みやすい）。
+ */
+const TEXT_SYMBOLS = new Set(['⁉', '‼']);
 
 /** 禁則文字（半角括弧・絵文字）。見つかった文字の配列を返す */
 export const forbiddenChars = (text: string): string[] => {
   const found: string[] = [];
   for (const ch of Array.from(text)) {
     if (ch === '(' || ch === ')') found.push(ch);
+    else if (TEXT_SYMBOLS.has(ch)) continue;
     else if (EMOJI_RE.test(ch)) found.push(ch);
   }
   return found;

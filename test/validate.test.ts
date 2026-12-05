@@ -80,6 +80,19 @@ describe('validateCuts — 壊れた cuts を検出する', () => {
     expect(codes(r.errors)).toEqual(expect.arrayContaining(['TELOP_PLACEHOLDER', 'TELOP_PERIOD', 'TELOP_FORBIDDEN_CHARS', 'TELOP_TOO_LONG']));
     expect(r.summary.placeholders).toBe(1);
   });
+  it('TELOP_FORBIDDEN_CHARS: 「⁉」「‼」は約物として通す（絵文字は止める）', () => {
+    const d = base();
+    d.cuts.push(
+      {src: 'uploads/02_b.mp4', inSec: 0, outSec: 1.5, main: {text: '1杯で2種類の味⁉'}},
+      {src: 'uploads/03_c.mp4', inSec: 0, outSec: 1.5, main: {text: 'うますぎる‼'}},
+    );
+    expect(codes(validateCuts(d).errors)).not.toContain('TELOP_FORBIDDEN_CHARS');
+    d.cuts.push({src: 'uploads/04_d.mp4', inSec: 0, outSec: 1.5, main: {text: '味⁉🍜'}});
+    const e = validateCuts(d).errors.filter((i) => i.code === 'TELOP_FORBIDDEN_CHARS');
+    expect(e).toHaveLength(1);
+    expect(e[0].message).toContain('🍜');
+    expect(e[0].message).not.toContain('禁則文字 ⁉');
+  });
   it('SAME_SRC_NONCONSECUTIVE（連続は許容）', () => {
     const d = base();
     d.cuts.push({src: 'uploads/01_a.mp4', inSec: 1.2, outSec: 2.0, main: {text: '連続はOK'}});
